@@ -1,0 +1,97 @@
+import { Suspense, useMemo, useRef } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import type { SensoryPoint, SynestheticMapping } from '../types';
+import { ENV_COMPONENTS } from './environments';
+
+export function SceneRoot({
+  mapping,
+  onPointClick,
+  onCanvasReady,
+}: {
+  mapping: SynestheticMapping;
+  onPointClick?: (p: SensoryPoint) => void;
+  onCanvasReady?: (canvas: HTMLCanvasElement) => void;
+}) {
+  const Env = ENV_COMPONENTS[mapping.environment];
+  return (
+    <Canvas
+      key={mapping.environment + mapping.seed}
+      dpr={[1, 2]}
+      gl={{ preserveDrawingBuffer: true, antialias: true }}
+      camera={{ position: [0, 14, 30], fov: 55 }}
+      onCreated={({ gl }) => onCanvasReady?.(gl.domElement)}
+    >
+      <color attach="background" args={['#05070f']} />
+      <ambientLight intensity={0.5} />
+      <directionalLight position={[12, 20, 8]} intensity={1.1} />
+      <pointLight position={[-14, 10, -10]} intensity={0.6} color="#9d8cff" />
+      <Suspense fallback={null}>
+        <Env mapping={mapping} onPointClick={onPointClick} />
+      </Suspense>
+      <OrbitControls makeDefault enableDamping dampingFactor={0.08} maxDistance={90} minDistance={4} />
+    </Canvas>
+  );
+}
+
+/* -------------------- Landing hero: the aurora ribbon ------------------- */
+// The signature element: a flowing aurora surface whose crest heights come
+// from a real sample dataset — the product demo is the hero.
+
+const SAMPLE = [12, 18, 9, 24, 31, 22, 40, 35, 52, 44, 61, 58];
+
+function AuroraRibbon() {
+  const ref = useRef<THREE.Mesh>(null);
+  const geo = useMemo(() => new THREE.PlaneGeometry(44, 14, 120, 28), []);
+  const base = useMemo(() => Float32Array.from(geo.attributes.position.array), [geo]);
+
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    const pos = ref.current?.geometry.attributes.position as THREE.BufferAttribute | undefined;
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) {
+      const x = base[i * 3];
+      const y = base[i * 3 + 1];
+      const dataT = (x / 44 + 0.5) * (SAMPLE.length - 1);
+      const i0 = Math.floor(dataT);
+      const frac = dataT - i0;
+      const v = SAMPLE[i0] * (1 - frac) + SAMPLE[Math.min(SAMPLE.length - 1, i0 + 1)] * frac;
+      const crest = (v / 61) * 3.2;
+      pos.setZ(i, Math.sin(x * 0.35 + t * 0.9) * 0.7 + Math.sin(y * 0.8 + t * 0.6) * 0.5 + crest * Math.exp(-((y - 2) ** 2) / 18));
+    }
+    pos.needsUpdate = true;
+    ref.current!.geometry.computeVertexNormals();
+  });
+
+  const colors = useMemo(() => {
+    const arr = new Float32Array(geo.attributes.position.count * 3);
+    const a = new THREE.Color('#4fe3c1');
+    const b = new THREE.Color('#9d8cff');
+    const c = new THREE.Color('#ff6ec7');
+    for (let i = 0; i < geo.attributes.position.count; i++) {
+      const t = (geo.attributes.position.getX(i) / 44 + 0.5) as number;
+      const col = t < 0.5 ? a.clone().lerp(b, t * 2) : b.clone().lerp(c, (t - 0.5) * 2);
+      col.toArray(arr, i * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return arr;
+  }, [geo]);
+  void colors;
+
+  return (
+    <mesh ref={ref} geometry={geo} rotation={[-Math.PI / 2.6, 0, 0]} position={[0, 0.5, 0]}>
+      <meshStandardMaterial vertexColors transparent opacity={0.85} side={THREE.DoubleSide} roughness={0.4} emissiveIntensity={0.4} wireframe />
+    </mesh>
+  );
+}
+
+export function HeroAurora() {
+  return (
+    <Canvas dpr={[1, 1.5]} camera={{ position: [0, 6, 16], fov: 50 }} gl={{ antialias: true }}>
+      <ambientLight intensity={0.7} />
+      <pointLight position={[0, 8, 6]} intensity={1.2} color="#9d8cff" />
+      <AuroraRibbon />
+    </Canvas>
+  );
+}

@@ -1,0 +1,98 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api } from '../lib/api';
+import { useAuth } from '../store';
+
+/**
+ * Question ordering mirrors the server's trait extraction:
+ * indices 0,3,6,9 → visual · 1,4,7,10 → auditory · 2,5,8,11 → kinesthetic
+ * 12 → tonal scale · 13 → spatial density · 14 → contrast.
+ * Options are ordered low → high intensity for that trait.
+ */
+const QUESTIONS: { q: string; options: string[] }[] = [
+  { q: 'When you remember a place, what comes back first?', options: ['A vague impression', 'The layout', 'Specific objects and where they sat', 'Exact colours and light'] },
+  { q: 'Background music while you work?', options: ['Never — silence', 'Rarely', 'Usually', 'Always — sound helps me think'] },
+  { q: 'Learning a new device, you…', options: ['Read the manual first', 'Watch someone use it', 'Poke a few buttons', 'Take it apart in your hands'] },
+  { q: 'A chart is most useful to you when it is…', options: ['A plain table', 'A single line', 'Multi-series with colour', 'Fully visual — heatmaps, gradients, motion'] },
+  { q: 'Do you notice when a room’s hum or fan pitch changes?', options: ['Never', 'Rarely', 'Often', 'Instantly — it breaks my focus'] },
+  { q: 'In a museum you most want to…', options: ['Read every placard', 'Stand back and look', 'Walk the space in a loop', 'Touch everything (if allowed)'] },
+  { q: 'Your ideal desktop wallpaper is…', options: ['Solid dark', 'Subtle texture', 'A landscape photo', 'Vivid generative art'] },
+  { q: 'Can you replay a song accurately in your head?', options: ['Not really', 'The chorus', 'Most of it', 'Note for note, with instruments'] },
+  { q: 'When explaining a route, you…', options: ['List street names', 'Describe landmarks', 'Sketch it in the air', 'Physically walk them through it'] },
+  { q: 'How much visual detail before a scene feels “busy”?', options: ['Very little — keep it sparse', 'Some', 'Quite a lot', 'Bring everything — I filter well'] },
+  { q: 'Numbers read aloud vs. shown on screen?', options: ['On screen only', 'Mostly on screen', 'Either works', 'Aloud — I hold sound better'] },
+  { q: 'Long meetings: what keeps you engaged?', options: ['Notes and documents', 'Slides', 'Standing or pacing', 'Sketching or fidgeting constantly'] },
+  { q: 'Which sound-world fits you best?', options: ['Calm and open (pentatonic)', 'Bright and resolved (major)', 'Moody and deep (minor)', 'Curious, slightly unresolved (dorian)'] },
+  { q: 'How close together should things sit in your world?', options: ['Wide open space', 'Roomy', 'Comfortably close', 'Dense — I like a crowded sky'] },
+  { q: 'Contrast preference?', options: ['Soft and low-contrast', 'Gentle', 'Punchy', 'Maximum contrast'] },
+];
+
+export default function Onboarding() {
+  const [answers, setAnswers] = useState<number[]>([]);
+  const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const setProfileDone = useAuth((s) => s.setProfileDone);
+  const navigate = useNavigate();
+
+  const current = QUESTIONS[step];
+  const progress = Math.round((step / QUESTIONS.length) * 100);
+
+  async function choose(optionIndex: number) {
+    const next = [...answers];
+    next[step] = optionIndex;
+    setAnswers(next);
+    if (step < QUESTIONS.length - 1) {
+      setStep(step + 1);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put('/profile', { answers: next });
+      setProfileDone();
+      navigate('/studio', { replace: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save your profile.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen place-items-center px-6">
+      <div className="w-full max-w-xl">
+        <p className="mb-2 text-xs uppercase tracking-[0.3em] text-dim">cognitive profile · {step + 1} / {QUESTIONS.length}</p>
+        <div className="mb-8 h-1 overflow-hidden rounded-full bg-line">
+          <div className="h-full rounded-full transition-all" style={{ width: `${progress}%`, background: 'linear-gradient(90deg,#4fe3c1,#9d8cff)' }} />
+        </div>
+        <h1 className="font-display text-2xl font-light leading-snug">{current.q}</h1>
+        <div className="mt-8 space-y-3">
+          {current.options.map((opt, i) => (
+            <button
+              key={opt}
+              type="button"
+              disabled={busy}
+              onClick={() => choose(i)}
+              className="card block w-full px-5 py-4 text-left text-sm transition-colors hover:border-aurora/60"
+            >
+              {opt}
+            </button>
+          ))}
+        </div>
+        <div className="mt-6 flex items-center justify-between text-sm text-dim">
+          <button type="button" className="disabled:opacity-30" disabled={step === 0 || busy} onClick={() => setStep(step - 1)}>
+            ← Back
+          </button>
+          <button type="button" onClick={() => navigate('/studio')} className="hover:text-ink">
+            Skip for now
+          </button>
+        </div>
+        {error && <p className="mt-4 text-sm text-magenta">{error}</p>}
+        <p className="mt-8 text-xs leading-relaxed text-dim">
+          These answers tune your palette width, motion, density, and musical scale. Every world you generate is
+          rendered in your personal synesthetic language — retake the quiz any time from the studio.
+        </p>
+      </div>
+    </div>
+  );
+}

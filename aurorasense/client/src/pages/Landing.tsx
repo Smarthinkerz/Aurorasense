@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { HeroAurora } from '../three/SceneRoot';
+import { api } from '../lib/api';
+import { useAuth } from '../store';
+import type { TierSpec } from '../types';
+
+const SENSES = [
+  {
+    title: 'See sound in the numbers',
+    body: 'Every value gets a place, a colour, and a pitch on a scale tuned to you. A revenue dip is a fall in the melody. A category is a hue you learn to recognize.',
+  },
+  {
+    title: 'Five worlds, one dataset',
+    body: 'Walk your data as rolling terrain, a neural web, an ocean descent, a star field, or a strict geometric grid — the mapping stays consistent, so your intuition transfers.',
+  },
+  {
+    title: 'A language that is yours',
+    body: 'A 15-question cognitive profile shapes palette width, motion, density, and musical scale. The same file renders differently for you than for anyone else — deterministically.',
+  },
+  {
+    title: 'Live data, live world',
+    body: 'Connect a stream and watch the landscape breathe in real time over WebSockets, with values drifting through your scene as they arrive.',
+  },
+];
+
+export default function Landing() {
+  const user = useAuth((s) => s.user);
+  const [tiers, setTiers] = useState<TierSpec[]>([]);
+  useEffect(() => {
+    api.get('/billing/tiers').then((r) => setTiers(r.tiers)).catch(() => {});
+  }, []);
+
+  return (
+    <div className="min-h-screen">
+      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+        <span className="font-display text-lg tracking-wide">
+          aurora<span className="aurora-text">sense</span>
+        </span>
+        <nav className="flex items-center gap-3">
+          <a href="#pricing" className="text-sm text-dim hover:text-ink">
+            Pricing
+          </a>
+          {user ? (
+            <Link to="/studio" className="btn-primary">
+              Open Studio
+            </Link>
+          ) : (
+            <>
+              <Link to="/auth" className="btn-ghost">
+                Sign in
+              </Link>
+              <Link to="/auth?mode=register" className="btn-primary">
+                Start free
+              </Link>
+            </>
+          )}
+        </nav>
+      </header>
+
+      {/* Hero — the aurora ribbon is a real sample dataset */}
+      <section className="relative mx-auto max-w-6xl px-6">
+        <div className="pointer-events-none absolute inset-x-0 top-8 -z-0 h-[420px] opacity-90">
+          <HeroAurora />
+        </div>
+        <div className="relative z-10 pt-24 pb-16 text-center">
+          <p className="mb-4 text-xs uppercase tracking-[0.3em] text-dim">synesthetic data intelligence</p>
+          <h1 className="font-display mx-auto max-w-3xl text-4xl leading-tight font-light sm:text-6xl">
+            Your data has a <span className="aurora-text">shape</span>, a colour,
+            <br className="hidden sm:block" /> and a sound.
+          </h1>
+          <p className="mx-auto mt-6 max-w-xl text-dim">
+            AuroraSense converts spreadsheets, JSON, text, and live feeds into navigable 3D worlds with
+            personalized colour and music — so patterns surface before you ask for them. The ribbon above is a
+            real dataset. Yours is next.
+          </p>
+          <div className="mt-8 flex justify-center gap-3">
+            <Link to={user ? '/studio' : '/auth?mode=register'} className="btn-primary">
+              Turn a file into a world
+            </Link>
+            <a href="#senses" className="btn-ghost">
+              How it works
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Senses */}
+      <section id="senses" className="mx-auto max-w-6xl px-6 py-20">
+        <div className="grid gap-5 sm:grid-cols-2">
+          {SENSES.map((s) => (
+            <article key={s.title} className="card p-6">
+              <h3 className="font-display text-base font-normal">{s.title}</h3>
+              <p className="mt-3 text-sm leading-relaxed text-dim">{s.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* Pricing */}
+      <section id="pricing" className="mx-auto max-w-6xl px-6 pb-24">
+        <h2 className="font-display mb-8 text-center text-2xl font-light">Pricing</h2>
+        <div className="grid gap-5 md:grid-cols-3">
+          {tiers.map((t) => (
+            <div key={t.name} className={`card p-6 ${t.name === 'pro' ? 'border-aurora/50' : ''}`}>
+              <div className="flex items-baseline justify-between">
+                <h3 className="font-display text-lg font-normal">{t.label}</h3>
+                <p className="text-xl">
+                  ${t.monthlyPriceUsd}
+                  <span className="text-sm text-dim">/mo</span>
+                </p>
+              </div>
+              <ul className="mt-4 space-y-2 text-sm text-dim">
+                <li>{t.uploadsPerMonth === null ? 'Unlimited uploads' : `${t.uploadsPerMonth} uploads / month`}</li>
+                <li>{t.environments === 'all' ? 'All five environments' : `${t.environments.length} environments`}</li>
+                <li>{t.realtime ? 'Real-time data streams' : 'Static datasets'}</li>
+                <li>{t.export4k ? '4K exports + video capture' : 'HD image exports'}</li>
+                {t.collaboration && <li>Multi-user collaboration</li>}
+                {t.apiAccess && <li>API access + SSO</li>}
+              </ul>
+              <Link to={user ? '/studio' : '/auth?mode=register'} className={`mt-6 w-full ${t.name === 'pro' ? 'btn-primary' : 'btn-ghost'}`}>
+                {t.name === 'free' ? 'Start free' : `Get ${t.label}`}
+              </Link>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <footer className="border-t border-line py-8 text-center text-xs text-dim">
+        AuroraSense · Built for people who think in more than one sense.
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,92 @@
+import { FormEvent, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { api } from '../lib/api';
+import { useAuth } from '../store';
+
+export default function AuthPage() {
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<'login' | 'register'>(params.get('mode') === 'register' ? 'register' : 'login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const setSession = useAuth((s) => s.setSession);
+  const navigate = useNavigate();
+  const location = useLocation() as { state?: { from?: string } };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const res =
+        mode === 'register'
+          ? await api.post('/auth/register', { email, password, name: name || undefined })
+          : await api.post('/auth/login', { email, password });
+      setSession(res.token, res.user);
+      navigate(mode === 'register' ? '/onboarding' : (location.state?.from ?? '/studio'), { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid min-h-screen place-items-center px-6">
+      <div className="w-full max-w-sm">
+        <Link to="/" className="font-display mb-8 block text-center text-lg">
+          aurora<span className="aurora-text">sense</span>
+        </Link>
+        <div className="card p-6">
+          <div className="mb-6 grid grid-cols-2 rounded-full border border-line p-1 text-sm">
+            {(['login', 'register'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className={`rounded-full py-1.5 transition-colors ${mode === m ? 'bg-panel-2 text-ink' : 'text-dim'}`}
+              >
+                {m === 'login' ? 'Sign in' : 'Create account'}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={submit} className="space-y-3">
+            {mode === 'register' && (
+              <input className="field" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            )}
+            <input
+              className="field"
+              type="email"
+              required
+              placeholder="Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+            />
+            <input
+              className="field"
+              type="password"
+              required
+              minLength={8}
+              placeholder="Password (8+ characters)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+            />
+            {error && <p className="text-sm text-magenta">{error}</p>}
+            <button className="btn-primary w-full" disabled={busy}>
+              {busy ? 'One moment…' : mode === 'register' ? 'Create account' : 'Sign in'}
+            </button>
+          </form>
+          {mode === 'register' && (
+            <p className="mt-4 text-center text-xs text-dim">
+              Free plan: 3 uploads a month, 2 environments. No card needed.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,57 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { users, profiles } from '../db.js';
+import { requireAuth, signToken } from '../middleware/auth.js';
+
+export const authRouter = Router();
+
+const credentials = z.object({
+  email: z.string().email('Enter a valid email address.'),
+  password: z.string().min(8, 'Password needs at least 8 characters.'),
+  name: z.string().min(1).max(80).optional(),
+});
+
+authRouter.post('/register', async (req, res) => {
+  const parsed = credentials.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+  const { email, password, name } = parsed.data;
+
+  if (users.findByEmail(email.toLowerCase())) {
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  const user = users.create({
+    email: email.toLowerCase(),
+    passwordHash,
+    name: name || email.split('@')[0],
+  });
+  res.status(201).json({ token: signToken(user), user: publicUser(user) });
+});
+
+authRouter.post('/login', async (req, res) => {
+  const parsed = credentials.pick({ email: true, password: true }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+
+  const user = users.findByEmail(parsed.data.email.toLowerCase());
+  if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
+    return res.status(401).json({ error: 'Email or password is incorrect.' });
+  }
+  res.json({ token: signToken(user), user: publicUser(user) });
+});
+
+authRouter.get('/me', requireAuth, (req, res) => {
+  const user = users.findById(req.user!.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  const profile = profiles.findByUserId(user.id);
+  res.json({
+    user: publicUser(user),
+    profile: profile
+      ? { learningStyle: profile.learningStyle, traits: JSON.parse(profile.traits) }
+      : null,
+  });
+});
+
+function publicUser(u: { id: string; email: string; name: string; tier: string }) {
+  return { id: u.id, email: u.email, name: u.name, tier: u.tier };
+}

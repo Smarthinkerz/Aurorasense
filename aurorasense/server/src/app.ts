@@ -1,0 +1,83 @@
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { config } from './config.js';
+import { authRouter } from './routes/auth.js';
+import { datasetsRouter } from './routes/datasets.js';
+import {
+  analyticsRouter,
+  billingRouter,
+  mappingsRouter,
+  profileRouter,
+  rawBodyParser,
+  stripeWebhookHandler,
+} from './routes/rest.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export function createApp() {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: config.nodeEnv === 'production' ? undefined : false,
+      crossOriginEmbedderPolicy: false, // Three.js textures / audio worklets
+    }),
+  );
+  app.use(cors({ origin: config.clientOrigin, credentials: true }));
+
+  // Stripe webhook must see the raw body — mount before json parser.
+  app.post('/api/billing/webhook', rawBodyParser, async (req, res) => {
+    const result = await stripeWebhookHandler(req.body as Buffer, req.headers['stripe-signature'] as string);
+    res.status(result.status).json(result.body);
+  });
+
+  app.use(express.json({ limit: '12mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '12mb' }));
+
+  const apiLimiter = rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false });
+  const authLimiter = rateLimit({ windowMs: 15 * 60_000, max: 30, standardHeaders: true, legacyHeaders: false });
+  app.use('/api', apiLimiter);
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
+
+  app.get('/api/health', (_req, res) =>
+    res.json({ ok: true, service: 'aurorasense', version: '1.0.0', time: new Date().toISOString() }),
+  );
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/datasets', datasetsRouter);
+  app.use('/api/mappings', mappingsRouter);
+  app.use('/api/profile', profileRouter);
+  app.use('/api/billing', billingRouter);
+  app.use('/api/analytics', analyticsRouter);
+
+  // Serve the built client in production (single-container deploy).
+  const clientDist = path.resolve(__dirname, '../../client/dist');
+  if (fs.existsSync(clientDist)) {
+    app.use(express.static(clientDist));
+    app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+  }
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
+
+  // Central error handler
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const status = err.status || (err.message?.includes('File too large') ? 413 : 500);
+    const message =
+      status === 413
+        ? 'That file is larger than the 10 MB upload limit.'
+        : config.nodeEnv === 'production'
+          ? 'Something went wrong. Try again.'
+          : err.message;
+    res.status(status).json({ error: message });
+  });
+
+  return app;
+}

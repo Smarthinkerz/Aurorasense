@@ -1,0 +1,138 @@
+import { parse } from 'csv-parse/sync';
+
+export type Row = Record<string, string | number | null>;
+
+export interface ColumnStats {
+  name: string;
+  kind: 'numeric' | 'categorical' | 'datetime' | 'text';
+  min?: number;
+  max?: number;
+  mean?: number;
+  stddev?: number;
+  distinct?: number;
+  categories?: string[]; // top categories, capped
+  nullCount: number;
+}
+
+export interface ParsedDataset {
+  rows: Row[];
+  columns: ColumnStats[];
+  rowCount: number;
+}
+
+const MAX_CATEGORIES = 24;
+
+function isDateLike(v: string): boolean {
+  if (!/[-/:]/.test(v)) return false;
+  const t = Date.parse(v);
+  return !Number.isNaN(t);
+}
+
+export function parseCsv(text: string, maxRows: number): ParsedDataset {
+  const records: Record<string, string>[] = parse(text, {
+    columns: true,
+    skip_empty_lines: true,
+    trim: true,
+    relax_column_count: true,
+    bom: true,
+  });
+  return analyze(records.slice(0, maxRows));
+}
+
+export function parseJson(text: string, maxRows: number): ParsedDataset {
+  const value = JSON.parse(text);
+  let arr: unknown[];
+  if (Array.isArray(value)) arr = value;
+  else if (value && typeof value === 'object') {
+    // Accept { data: [...] } or single object wrappers
+    const firstArray = Object.values(value).find((v) => Array.isArray(v));
+    arr = (firstArray as unknown[]) ?? [value];
+  } else {
+    throw new Error('JSON must be an array of objects or an object containing one.');
+  }
+  const records = arr
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r))
+    .map((r) => {
+      const flat: Record<string, string> = {};
+      for (const [k, v] of Object.entries(r)) {
+        flat[k] = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+      }
+      return flat;
+    });
+  if (!records.length) throw new Error('No usable rows found in JSON.');
+  return analyze(records.slice(0, maxRows));
+}
+
+/** Natural-language / free text → word-frequency dataset. */
+export function parseText(text: string, maxRows: number): ParsedDataset {
+  const words = text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+  const freq = new Map<string, number>();
+  for (const w of words) freq.set(w, (freq.get(w) || 0) + 1);
+  const records = [...freq.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, Math.min(maxRows, 200))
+    .map(([word, count]) => ({ word, count: String(count) }));
+  if (!records.length) throw new Error('No words found in the text.');
+  return analyze(records);
+}
+
+export function analyze(records: Record<string, string>[]): ParsedDataset {
+  if (!records.length) throw new Error('The file contains no data rows.');
+  const names = Object.keys(records[0]);
+  const columns: ColumnStats[] = names.map((name) => {
+    const raw = records.map((r) => (r[name] ?? '').toString().trim());
+    const nonEmpty = raw.filter((v) => v !== '');
+    const nullCount = raw.length - nonEmpty.length;
+    const nums = nonEmpty.map((v) => Number(v.replace(/,/g, ''))).filter((n) => Number.isFinite(n));
+    const numericRatio = nonEmpty.length ? nums.length / nonEmpty.length : 0;
+
+    if (nonEmpty.length && numericRatio > 0.85) {
+      const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+      const variance = nums.reduce((a, b) => a + (b - mean) ** 2, 0) / nums.length;
+      return {
+        name,
+        kind: 'numeric',
+        min: Math.min(...nums),
+        max: Math.max(...nums),
+        mean,
+        stddev: Math.sqrt(variance),
+        nullCount,
+      };
+    }
+    const dateRatio = nonEmpty.length
+      ? nonEmpty.filter(isDateLike).length / nonEmpty.length
+      : 0;
+    if (dateRatio > 0.85) return { name, kind: 'datetime', nullCount, distinct: new Set(nonEmpty).size };
+
+    const distinctVals = new Set(nonEmpty);
+    if (distinctVals.size <= Math.max(30, records.length * 0.5)) {
+      return {
+        name,
+        kind: 'categorical',
+        distinct: distinctVals.size,
+        categories: [...distinctVals].slice(0, MAX_CATEGORIES),
+        nullCount,
+      };
+    }
+    return { name, kind: 'text', distinct: distinctVals.size, nullCount };
+  });
+
+  const rows: Row[] = records.map((r) => {
+    const out: Row = {};
+    for (const col of columns) {
+      const v = (r[col.name] ?? '').toString().trim();
+      if (v === '') out[col.name] = null;
+      else if (col.kind === 'numeric') {
+        const n = Number(v.replace(/,/g, ''));
+        out[col.name] = Number.isFinite(n) ? n : null;
+      } else out[col.name] = v;
+    }
+    return out;
+  });
+
+  return { rows, columns, rowCount: rows.length };
+}

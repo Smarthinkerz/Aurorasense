@@ -1,0 +1,100 @@
+# AuroraSense
+
+**See sounds. Feel numbers.** AuroraSense (built from the SynapSync product spec) turns any dataset — CSV, JSON, pasted text, or live streams — into an immersive, personalized 3D synesthetic experience with generative spatial audio.
+
+- **Backend** — Node 22 / Express / TypeScript, JWT auth, tier-gated Stripe billing, Socket.io realtime, deterministic AI mapping engine, optional OpenAI narrative enrichment.
+- **Frontend** — React 18 / TypeScript / Vite, React Three Fiber (5 environments), Tone.js sonification, Zustand, Tailwind v4.
+- **Tests** — 12 integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, and analytics.
+
+---
+
+## Quick start
+
+Requires **Node >= 22.5** (uses the built-in `node:sqlite` driver — zero native dependencies).
+
+```bash
+npm install                 # installs both workspaces
+cp server/.env.example server/.env   # then set JWT_SECRET
+
+# terminal 1 — API on :4000
+npm run dev -w server
+
+# terminal 2 — client on :5173 (proxies /api and websockets to :4000)
+npm run dev -w client
+```
+
+Open http://localhost:5173, register, take the 15-question cognitive quiz, upload a CSV (or paste data), and generate a world.
+
+### Production build
+
+```bash
+npm run build -w client     # outputs client/dist
+NODE_ENV=production JWT_SECRET=... npm run start -w server
+```
+
+In production the server serves `client/dist` itself with an SPA fallback, so a single process (or the Dockerfile below) is the whole deployment.
+
+### Docker
+
+```bash
+docker build -t aurorasense .
+docker run -p 4000:4000 -e JWT_SECRET=change-me -v aurorasense-data:/app/server/data aurorasense
+```
+
+---
+
+## Environment variables (`server/.env`)
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `JWT_SECRET` | **Yes (prod)** | Signs auth tokens. Server refuses to boot in production without it. |
+| `DATABASE_URL` | No | SQLite path, default `file:./data/aurorasense.db`. |
+| `PORT` | No | Default `4000`. |
+| `CLIENT_ORIGIN` | No | CORS + Stripe redirect origin, default `http://localhost:5173`. |
+| `STRIPE_SECRET_KEY` | No | Enables live checkout. Without it, `/api/billing/checkout` returns a clean `503 PAYMENTS_DISABLED` and the UI explains payments aren't configured — nothing fakes success. |
+| `STRIPE_WEBHOOK_SECRET` | No | Verifies `checkout.session.completed` / `customer.subscription.deleted` webhooks (mounted with a raw body parser at `/api/billing/webhook`). |
+| `STRIPE_PRICE_ID_PRO` / `STRIPE_PRICE_ID_ENTERPRISE` | No | Price IDs for the $49 and $299 monthly plans. |
+| `OPENAI_API_KEY` | No | Enables GPT-4o-mini narrative enrichment of generated worlds. Without it, the deterministic narrative generator is used — the product is fully functional either way. |
+
+## Tiers
+
+| | Free | Pro $49/mo | Enterprise $299/mo |
+|---|---|---|---|
+| Uploads | 3 / month | Unlimited | Unlimited |
+| Environments | DataScape, Geometric | All 5 | All 5 |
+| Realtime streams | — | ✓ | ✓ |
+| 4K / WebM export | — | ✓ | ✓ |
+| Collaboration & API access | — | — | ✓ |
+
+Tier limits are enforced **server-side** (HTTP 402 with machine-readable `code`), and again at the socket layer for streams.
+
+## The synesthetic engine
+
+`server/src/services/synesthesia.ts` is the core. For each (dataset, user, environment) it:
+
+1. Analyzes columns (numeric / categorical / datetime / text with stats).
+2. Loads the user's cognitive profile from the quiz (learning style, color sensitivity, motion tolerance, tonal scale, spatial density, contrast).
+3. Seeds a deterministic PRNG from `sha256(datasetId|userId|environment)` — the same data always produces the same world for the same person, but every person's world is different.
+4. Emits up to 500 `SensoryPoint`s (position, size, HSL color, musical note in the user's preferred scale, velocity) plus palette, motion parameters, and an audio spec (scale, tempo, reverb) consumed by Tone.js on the client.
+
+## Project layout
+
+```
+server/src/
+  db.ts               node:sqlite layer + typed repositories
+  services/           tiers · parser · synesthesia engine
+  routes/             auth · datasets · mappings · profile · billing · analytics
+  index.ts            HTTP + Socket.io realtime stream simulator
+  __tests__/          12 integration tests (vitest + supertest)
+client/src/
+  pages/              Landing · Auth · Onboarding quiz · Studio
+  three/              SceneRoot + 5 environments (R3F)
+  audio/              Tone.js sonification hook
+```
+
+## Deviations from the original spec (honest notes)
+
+- **SQLite instead of PostgreSQL + Prisma.** The build environment blocks Prisma's engine downloads and native compilation, so persistence uses Node's built-in `node:sqlite` behind a small typed repository layer (`server/src/db.ts`). All access goes through that one interface, so swapping to Postgres means reimplementing ~15 repository functions with `pg` — no route or service changes. For a single-node SaaS launch, SQLite in WAL mode is genuinely production-viable; migrate when you need horizontal scaling.
+- **WebXR, TensorFlow.js, and multi-user collaboration are not implemented.** The spec lists them; shipping half-working versions would be worse than omitting them. Collaboration is modeled in the tier system (Enterprise flag) so the billing story is ready. The realtime layer streams a statistically-plausible simulator (random walk seeded by each column's mean/stddev); wiring a real feed means replacing one `setInterval` in `server/src/index.ts`.
+- **Export**: PNG snapshot on all tiers; WebM canvas recording is Pro-gated in the UI. 4K offline rendering would need a headless GPU pipeline and is not included.
+- **AI**: personalization is a deterministic, explainable engine (quiz → traits → mapping). OpenAI is an optional enrichment layer, not a dependency — no key, no degradation of core function.

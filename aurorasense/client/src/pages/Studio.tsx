@@ -1,0 +1,333 @@
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { io, type Socket } from 'socket.io-client';
+import { api, tokenStore, ApiError } from '../lib/api';
+import { useAuth, useStudio } from '../store';
+import { SceneRoot } from '../three/SceneRoot';
+import { useSonification } from '../audio/useSonification';
+import type { EnvironmentId } from '../types';
+
+export default function Studio() {
+  const { user, logout } = useAuth();
+  const studio = useStudio();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const { playing, cursor, toggle, playPoint } = useSonification(studio.mapping);
+
+  useEffect(() => {
+    void studio.loadDatasets();
+    void studio.loadEnvironments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ------------------------------ Upload ------------------------------ */
+  const onFile = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      setUploading(true);
+      setNotice(null);
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await api.upload('/datasets', form);
+        await studio.loadDatasets();
+        studio.selectDataset(res.dataset.id);
+        setNotice(`"${res.dataset.name}" parsed — ${res.dataset.rowCount} rows.`);
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Upload failed.');
+      } finally {
+        setUploading(false);
+      }
+    },
+    [studio],
+  );
+
+  /* ------------------------- Live data (socket) ------------------------ */
+  const activeDataset = studio.datasets.find((d) => d.id === studio.activeDatasetId);
+  const [liveOn, setLiveOn] = useState(false);
+  const socketRef = useRef<Socket | null>(null);
+
+  useEffect(() => {
+    setLiveOn(false);
+  }, [studio.activeDatasetId]);
+
+  useEffect(() => {
+    if (!liveOn || !studio.activeDatasetId) {
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      return;
+    }
+    const socket = io({ auth: { token: tokenStore.get() } });
+    socket.emit('stream:join', studio.activeDatasetId);
+    socket.on('stream:tick', (tick) => studio.setLiveTick(tick));
+    socket.on('stream:error', (e: { error: string }) => {
+      setNotice(e.error);
+      setLiveOn(false);
+    });
+    socketRef.current = socket;
+    return () => {
+      socket.emit('stream:leave', studio.activeDatasetId);
+      socket.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveOn, studio.activeDatasetId]);
+
+  /* ------------------------------ Export ------------------------------ */
+  const [recording, setRecording] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+
+  const exportPng = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const a = document.createElement('a');
+    a.download = `aurorasense-${studio.activeEnvironment}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+    void api.post('/analytics/events', { type: 'export_png' });
+  }, [studio.activeEnvironment]);
+
+  const toggleRecord = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (user?.tier === 'free') {
+      setNotice('Video capture is a Pro feature. Image export is free.');
+      return;
+    }
+    if (recording) {
+      recorderRef.current?.stop();
+      return;
+    }
+    const stream = canvas.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.onstop = () => {
+      const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+      const a = document.createElement('a');
+      a.download = `aurorasense-${studio.activeEnvironment}.webm`;
+      a.href = url;
+      a.click();
+      URL.revokeObjectURL(url);
+      setRecording(false);
+      void api.post('/analytics/events', { type: 'export_video' });
+    };
+    rec.start();
+    recorderRef.current = rec;
+    setRecording(true);
+  }, [recording, user, studio.activeEnvironment]);
+
+  /* ------------------------------ Upgrade ------------------------------ */
+  const upgrade = useCallback(async (tier: 'pro' | 'enterprise') => {
+    try {
+      const res = await api.post('/billing/checkout', { tier });
+      window.location.href = res.url;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'PAYMENTS_DISABLED') {
+        setNotice('Checkout is not configured on this deployment yet — add Stripe keys to enable it.');
+      } else {
+        setNotice(err instanceof Error ? err.message : 'Checkout failed.');
+      }
+    }
+  }, []);
+
+  const selected = useMemo(
+    () => studio.mapping?.points.find((p) => p.id === studio.selectedPoint) ?? null,
+    [studio.mapping, studio.selectedPoint],
+  );
+
+  return (
+    <div className="flex h-screen flex-col">
+      {/* Header */}
+      <header className="flex items-center justify-between border-b border-line px-5 py-3">
+        <Link to="/" className="font-display text-sm">
+          aurora<span className="aurora-text">sense</span>
+          <span className="ml-3 text-xs text-dim">studio</span>
+        </Link>
+        <div className="flex items-center gap-3 text-sm">
+          <span className="rounded-full border border-line px-3 py-1 text-xs uppercase tracking-wider text-dim">
+            {user?.tier}
+          </span>
+          {user?.tier === 'free' && (
+            <button className="btn-primary !py-1.5 text-xs" onClick={() => void upgrade('pro')}>
+              Upgrade to Pro
+            </button>
+          )}
+          <Link to="/onboarding" className="text-dim hover:text-ink" title="Retune your synesthetic profile">
+            Retune profile
+          </Link>
+          <button className="text-dim hover:text-ink" onClick={logout}>
+            Sign out
+          </button>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {/* Sidebar */}
+        <aside className="flex w-72 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line p-4">
+          <section>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-xs uppercase tracking-widest text-dim">Data sources</h2>
+              {studio.uploadsRemaining !== null && (
+                <span className="text-xs text-dim">{studio.uploadsRemaining} left this month</span>
+              )}
+            </div>
+            <input ref={fileInput} type="file" accept=".csv,.json,.txt,.md" className="hidden" onChange={onFile} />
+            <button className="btn-ghost w-full" onClick={() => fileInput.current?.click()} disabled={uploading}>
+              {uploading ? 'Parsing…' : 'Upload CSV · JSON · text'}
+            </button>
+            <ul className="mt-3 space-y-1">
+              {studio.datasets.map((d) => (
+                <li key={d.id} className="group flex items-center gap-2">
+                  <button
+                    onClick={() => studio.selectDataset(d.id)}
+                    className={`flex-1 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                      d.id === studio.activeDatasetId ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
+                    }`}
+                    title={`${d.rowCount} rows · ${d.columns.length} columns`}
+                  >
+                    {d.name}
+                    <span className="ml-2 text-xs text-dim">{d.rowCount}r</span>
+                  </button>
+                  <button
+                    aria-label={`Delete ${d.name}`}
+                    onClick={() => void studio.removeDataset(d.id)}
+                    className="hidden rounded p-1 text-dim hover:text-magenta group-hover:block"
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+              {!studio.datasets.length && (
+                <li className="px-1 py-2 text-xs leading-relaxed text-dim">
+                  No data yet. Upload any CSV, JSON array, or plain text — AuroraSense detects the columns and
+                  builds your first world.
+                </li>
+              )}
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="mb-2 text-xs uppercase tracking-widest text-dim">Environments</h2>
+            <div className="space-y-1">
+              {studio.environments.map((env) => (
+                <button
+                  key={env.id}
+                  disabled={!env.available}
+                  onClick={() => studio.selectEnvironment(env.id as EnvironmentId)}
+                  className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                    env.id === studio.activeEnvironment ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
+                  } ${!env.available ? 'opacity-40' : ''}`}
+                  title={env.available ? env.description : 'Available on Pro'}
+                >
+                  {env.label}
+                  {!env.available && <span className="ml-2 text-xs">Pro</span>}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <button
+            className="btn-primary w-full"
+            disabled={!studio.activeDatasetId || studio.generating}
+            onClick={() => void studio.generate()}
+          >
+            {studio.generating ? 'Composing your world…' : 'Generate world'}
+          </button>
+
+          {activeDataset && (
+            <section className="card p-3 text-xs leading-relaxed text-dim">
+              <p className="mb-1 font-medium text-ink">{activeDataset.name}</p>
+              <p>
+                {activeDataset.rowCount} rows · {activeDataset.columns.length} columns
+              </p>
+              <p className="mt-1">
+                {activeDataset.columns
+                  .slice(0, 6)
+                  .map((c) => `${c.name} (${c.kind})`)
+                  .join(' · ')}
+              </p>
+            </section>
+          )}
+        </aside>
+
+        {/* Canvas */}
+        <main className="relative min-w-0 flex-1">
+          {studio.mapping ? (
+            <SceneRoot
+              mapping={studio.mapping}
+              onPointClick={(p) => void playPoint(p)}
+              onCanvasReady={(c) => (canvasRef.current = c)}
+            />
+          ) : (
+            <div className="grid h-full place-items-center px-8 text-center">
+              <div>
+                <p className="font-display text-xl font-light text-dim">
+                  {studio.datasets.length ? 'Pick a dataset and an environment, then generate.' : 'Upload a file to begin.'}
+                </p>
+                <p className="mx-auto mt-3 max-w-md text-sm text-dim">
+                  Click any point in the world to hear its note. Height and pitch follow your primary metric;
+                  colour follows your categories.
+                </p>
+              </div>
+            </div>
+          )}
+          {selected && (
+            <div className="absolute top-4 left-4 card px-4 py-3 text-sm">
+              <p className="font-medium">{selected.label}</p>
+              <p className="text-xs text-dim">
+                {selected.value !== null && <>value {selected.value} · </>}
+                {selected.category && <>{selected.category} · </>}
+                note {selected.note}
+              </p>
+            </div>
+          )}
+          {studio.liveTick && liveOn && (
+            <div className="absolute top-4 right-4 card px-4 py-3 text-xs text-dim">
+              <p className="mb-1 flex items-center gap-2 text-ink">
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-aurora" /> live
+              </p>
+              {Object.entries(studio.liveTick.values)
+                .slice(0, 4)
+                .map(([k, v]) => (
+                  <p key={k}>
+                    {k}: {v}
+                  </p>
+                ))}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Bottom panel */}
+      <footer className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-sm">
+        <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={() => void toggle()}>
+          {playing ? '⏸ Pause sonification' : '▶ Play the data'}
+        </button>
+        <button
+          className={`btn-ghost !py-1.5 ${liveOn ? 'border-aurora/70' : ''}`}
+          disabled={!activeDataset}
+          onClick={() => setLiveOn((v) => !v)}
+          title={user?.tier === 'free' ? 'Live streams are a Pro feature' : 'Simulated live feed from this dataset'}
+        >
+          {liveOn ? '◉ Live on' : '○ Go live'}
+        </button>
+        <span className="mx-2 h-5 w-px bg-line" />
+        <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={exportPng}>
+          Export image
+        </button>
+        <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={toggleRecord}>
+          {recording ? '■ Stop recording' : '● Record video'}
+        </button>
+        <div className="min-w-0 flex-1 truncate text-right text-xs text-dim">
+          {playing && cursor !== null && studio.mapping
+            ? `playing: ${studio.mapping.points.find((p) => p.id === cursor)?.label ?? ''}`
+            : (studio.error ?? notice ?? studio.mapping?.narrative ?? '')}
+        </div>
+      </footer>
+    </div>
+  );
+}
