@@ -2,7 +2,7 @@
   "name": "aurorasense",
   "private": true,
   "version": "1.0.0",
-  "description": "AuroraSense — AI-powered synesthetic data visualization platform (implements the SynapSync specification)",
+  "description": "AuroraSense \u2014 AI-powered synesthetic data visualization platform (implements the SynapSync specification)",
   "workspaces": [
     "server",
     "client"
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "concurrently -n server,client -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client && npm run build -w server",
-    "test": "npm run test -w server",
+    "test": "npm run test -w server && npm run test -w client",
     "start": "npm run start -w server"
   },
   "devDependencies": {

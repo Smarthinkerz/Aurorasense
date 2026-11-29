@@ -10,20 +10,20 @@ import { useAuth } from '../store';
  * Options are ordered low → high intensity for that trait.
  */
 const QUESTIONS: { q: string; options: string[] }[] = [
-  { q: 'When you remember a place, what comes back first?', options: ['A vague impression', 'The layout', 'Specific objects and where they sat', 'Exact colours and light'] },
-  { q: 'Background music while you work?', options: ['Never — silence', 'Rarely', 'Usually', 'Always — sound helps me think'] },
+  { q: 'When you remember a place, what comes back first?', options: ['A vague impression', 'The layout', 'Specific objects and where they sat', 'Exact colors and light'] },
+  { q: 'Background music while you work?', options: ['Never, I want silence', 'Rarely', 'Usually', 'Always, sound helps me think'] },
   { q: 'Learning a new device, you…', options: ['Read the manual first', 'Watch someone use it', 'Poke a few buttons', 'Take it apart in your hands'] },
-  { q: 'A chart is most useful to you when it is…', options: ['A plain table', 'A single line', 'Multi-series with colour', 'Fully visual — heatmaps, gradients, motion'] },
-  { q: 'Do you notice when a room’s hum or fan pitch changes?', options: ['Never', 'Rarely', 'Often', 'Instantly — it breaks my focus'] },
+  { q: 'A chart is most useful to you when it is…', options: ['A plain table', 'A single line', 'Multi-series with color', 'Fully visual: heatmaps, gradients, motion'] },
+  { q: 'Do you notice when a room’s hum or fan pitch changes?', options: ['Never', 'Rarely', 'Often', 'Instantly, it breaks my focus'] },
   { q: 'In a museum you most want to…', options: ['Read every placard', 'Stand back and look', 'Walk the space in a loop', 'Touch everything (if allowed)'] },
   { q: 'Your ideal desktop wallpaper is…', options: ['Solid dark', 'Subtle texture', 'A landscape photo', 'Vivid generative art'] },
   { q: 'Can you replay a song accurately in your head?', options: ['Not really', 'The chorus', 'Most of it', 'Note for note, with instruments'] },
   { q: 'When explaining a route, you…', options: ['List street names', 'Describe landmarks', 'Sketch it in the air', 'Physically walk them through it'] },
-  { q: 'How much visual detail before a scene feels “busy”?', options: ['Very little — keep it sparse', 'Some', 'Quite a lot', 'Bring everything — I filter well'] },
-  { q: 'Numbers read aloud vs. shown on screen?', options: ['On screen only', 'Mostly on screen', 'Either works', 'Aloud — I hold sound better'] },
+  { q: 'How much visual detail before a scene feels “busy”?', options: ['Very little, keep it sparse', 'Some', 'Quite a lot', 'Bring everything, I filter well'] },
+  { q: 'Numbers read aloud vs. shown on screen?', options: ['On screen only', 'Mostly on screen', 'Either works', 'Aloud, I hold sound better'] },
   { q: 'Long meetings: what keeps you engaged?', options: ['Notes and documents', 'Slides', 'Standing or pacing', 'Sketching or fidgeting constantly'] },
   { q: 'Which sound-world fits you best?', options: ['Calm and open (pentatonic)', 'Bright and resolved (major)', 'Moody and deep (minor)', 'Curious, slightly unresolved (dorian)'] },
-  { q: 'How close together should things sit in your world?', options: ['Wide open space', 'Roomy', 'Comfortably close', 'Dense — I like a crowded sky'] },
+  { q: 'How close together should things sit in your world?', options: ['Wide open space', 'Roomy', 'Comfortably close', 'Dense, I like a crowded sky'] },
   { q: 'Contrast preference?', options: ['Soft and low-contrast', 'Gentle', 'Punchy', 'Maximum contrast'] },
 ];
 
@@ -90,7 +90,7 @@ export default function Onboarding() {
         {error && <p className="mt-4 text-sm text-magenta">{error}</p>}
         <p className="mt-8 text-xs leading-relaxed text-dim">
           These answers tune your palette width, motion, density, and musical scale. Every world you generate is
-          rendered in your personal synesthetic language — retake the quiz any time from the studio.
+          rendered in your personal synesthetic language. Retake the quiz any time from the studio.
         </p>
       </div>
     </div>
