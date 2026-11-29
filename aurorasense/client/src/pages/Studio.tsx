@@ -36,7 +36,7 @@ export default function Studio() {
         const res = await api.upload('/datasets', form);
         await studio.loadDatasets();
         studio.selectDataset(res.dataset.id);
-        setNotice(`"${res.dataset.name}" parsed — ${res.dataset.rowCount} rows.`);
+        setNotice(`"${res.dataset.name}" parsed: ${res.dataset.rowCount} rows.`);
       } catch (err) {
         setNotice(err instanceof Error ? err.message : 'Upload failed.');
       } finally {
@@ -203,7 +203,7 @@ export default function Studio() {
               ))}
               {!studio.datasets.length && (
                 <li className="px-1 py-2 text-xs leading-relaxed text-dim">
-                  No data yet. Upload any CSV, JSON array, or plain text — AuroraSense detects the columns and
+                  No data yet. Upload any CSV, JSON array, or plain text. AuroraSense detects the columns and
                   builds your first world.
                 </li>
               )}
@@ -270,7 +270,7 @@ export default function Studio() {
                 </p>
                 <p className="mx-auto mt-3 max-w-md text-sm text-dim">
                   Click any point in the world to hear its note. Height and pitch follow your primary metric;
-                  colour follows your categories.
+                  color follows your categories.
                 </p>
               </div>
             </div>

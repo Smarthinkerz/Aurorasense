@@ -8,19 +8,19 @@ import type { TierSpec } from '../types';
 const SENSES = [
   {
     title: 'See sound in the numbers',
-    body: 'Every value gets a place, a colour, and a pitch on a scale tuned to you. A revenue dip is a fall in the melody. A category is a hue you learn to recognize.',
+    body: 'Every value gets a place, a color, and a pitch on a scale tuned to you. A revenue dip is a fall in the melody. A category is a hue you learn to recognize.',
   },
   {
     title: 'Five worlds, one dataset',
-    body: 'Walk your data as rolling terrain, a neural web, an ocean descent, a star field, or a strict geometric grid — the mapping stays consistent, so your intuition transfers.',
+    body: 'Walk your data as rolling terrain, a neural web, an ocean descent, a star field, or a strict geometric grid. The mapping stays consistent, so your intuition transfers.',
   },
   {
     title: 'A language that is yours',
-    body: 'A 15-question cognitive profile shapes palette width, motion, density, and musical scale. The same file renders differently for you than for anyone else — deterministically.',
+    body: 'A 15-question cognitive profile shapes palette width, motion, density, and musical scale. The same file renders differently for you than for anyone else, and the same way for you every time.',
   },
   {
-    title: 'Live data, live world',
-    body: 'Connect a stream and watch the landscape breathe in real time over WebSockets, with values drifting through your scene as they arrive.',
+    title: 'A world that moves',
+    body: 'On Pro, switch on live mode and your scene keeps moving in real time over WebSockets, driven by a simulated feed built from your dataset\'s own ranges.',
   },
 ];
 
@@ -66,13 +66,13 @@ export default function Landing() {
         <div className="relative z-10 pt-24 pb-16 text-center">
           <p className="mb-4 text-xs uppercase tracking-[0.3em] text-dim">synesthetic data intelligence</p>
           <h1 className="font-display mx-auto max-w-3xl text-4xl leading-tight font-light sm:text-6xl">
-            Your data has a <span className="aurora-text">shape</span>, a colour,
+            Your data has a <span className="aurora-text">shape</span>, a color,
             <br className="hidden sm:block" /> and a sound.
           </h1>
           <p className="mx-auto mt-6 max-w-xl text-dim">
-            AuroraSense converts spreadsheets, JSON, text, and live feeds into navigable 3D worlds with
-            personalized colour and music — so patterns surface before you ask for them. The ribbon above is a
-            real dataset. Yours is next.
+            AuroraSense converts spreadsheets, JSON, and text into navigable 3D worlds with personalized color
+            and music, so patterns surface before you ask for them. The ribbon above is shaped by a small sample
+            series. Yours is next.
           </p>
           <div className="mt-8 flex justify-center gap-3">
             <Link to={user ? '/studio' : '/auth?mode=register'} className="btn-primary">
@@ -113,10 +113,8 @@ export default function Landing() {
               <ul className="mt-4 space-y-2 text-sm text-dim">
                 <li>{t.uploadsPerMonth === null ? 'Unlimited uploads' : `${t.uploadsPerMonth} uploads / month`}</li>
                 <li>{t.environments === 'all' ? 'All five environments' : `${t.environments.length} environments`}</li>
-                <li>{t.realtime ? 'Real-time data streams' : 'Static datasets'}</li>
-                <li>{t.export4k ? '4K exports + video capture' : 'HD image exports'}</li>
-                {t.collaboration && <li>Multi-user collaboration</li>}
-                {t.apiAccess && <li>API access + SSO</li>}
+                <li>{t.realtime ? 'Live mode with a simulated real-time feed' : 'Static datasets'}</li>
+                <li>{t.export4k ? 'Image exports + video capture' : 'Image exports'}</li>
               </ul>
               <Link to={user ? '/studio' : '/auth?mode=register'} className={`mt-6 w-full ${t.name === 'pro' ? 'btn-primary' : 'btn-ghost'}`}>
                 {t.name === 'free' ? 'Start free' : `Get ${t.label}`}
