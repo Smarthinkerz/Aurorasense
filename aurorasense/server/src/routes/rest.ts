@@ -169,6 +169,9 @@ export const rawBodyParser = raw({ type: 'application/json' });
 /* ----------------------------- Analytics ------------------------------ */
 
 export const analyticsRouter = Router();
+
+/** Analytics events are small UI signals; cap them so the table cannot be used as bulk storage. */
+const MAX_EVENT_PAYLOAD_CHARS = 4096;
 analyticsRouter.use(requireAuth);
 
 analyticsRouter.post('/events', (req, res) => {
@@ -176,7 +179,11 @@ analyticsRouter.post('/events', (req, res) => {
     .object({ type: z.string().min(1).max(64), payload: z.record(z.unknown()).optional() })
     .safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Event needs a type.' });
-  events.create({ userId: req.user!.id, type: body.data.type, payload: JSON.stringify(body.data.payload ?? {}) });
+  const payload = JSON.stringify(body.data.payload ?? {});
+  if (payload.length > MAX_EVENT_PAYLOAD_CHARS) {
+    return res.status(413).json({ error: 'Event payload is too large.' });
+  }
+  events.create({ userId: req.user!.id, type: body.data.type, payload });
   res.status(201).json({ recorded: true });
 });
 

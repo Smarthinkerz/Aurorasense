@@ -1,0 +1,107 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import request from 'supertest';
+import { io as connect, type Socket } from 'socket.io-client';
+import { createApp } from '../app.js';
+import { users } from '../db.js';
+import { attachRealtime } from '../realtime.js';
+import { signToken } from '../middleware/auth.js';
+
+// Everything runs against a local in-process server on 127.0.0.1; no outbound requests.
+const app = createApp();
+const server = http.createServer(app);
+let realtime: ReturnType<typeof attachRealtime>;
+let url = '';
+const sockets: Socket[] = [];
+
+const CSV = `month,revenue\n2026-01,100\n2026-02,140\n2026-03,120`;
+
+beforeAll(async () => {
+  realtime = attachRealtime(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  for (const s of sockets) s.disconnect();
+  realtime.close();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+async function makeUserWithDataset(email: string) {
+  const reg = await request(app).post('/api/auth/register').send({ email, password: 'password123' });
+  const token = reg.body.token as string;
+  const up = await request(app)
+    .post('/api/datasets')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name: 'Series', sourceType: 'csv', content: CSV });
+  return { token, userId: reg.body.user.id as string, datasetId: up.body.dataset.id as string };
+}
+
+function open(token?: string): Socket {
+  const s = connect(url, { auth: token ? { token } : {}, transports: ['websocket'], reconnection: false });
+  sockets.push(s);
+  return s;
+}
+
+function nextEvent(s: Socket, names: string[]): Promise<{ name: string; data: unknown }> {
+  return new Promise((resolve) => {
+    for (const name of names) s.once(name, (data: unknown) => resolve({ name, data }));
+  });
+}
+
+describe('realtime socket auth', () => {
+  it('rejects connections without a token', async () => {
+    const s = open();
+    const evt = await nextEvent(s, ['connect', 'connect_error']);
+    expect(evt.name).toBe('connect_error');
+  });
+
+  it('rejects a validly signed token for an account that no longer exists', async () => {
+    const s = open(signToken({ id: 'c-does-not-exist', email: 'ghost@test.io', tier: 'enterprise' }));
+    const evt = await nextEvent(s, ['connect', 'connect_error']);
+    expect(evt.name).toBe('connect_error');
+  });
+
+  it('uses the current database tier, not the tier baked into the token', async () => {
+    const { userId, datasetId } = await makeUserWithDataset('rt-downgraded@test.io');
+    // Token claims Pro, but the account in the database is on Free.
+    const s = open(signToken({ id: userId, email: 'rt-downgraded@test.io', tier: 'pro' }));
+    await nextEvent(s, ['connect']);
+    s.emit('stream:join', { datasetId });
+    const evt = await nextEvent(s, ['stream:error', 'stream:tick']);
+    expect(evt.name).toBe('stream:error');
+  });
+
+  it('streams ticks for a Pro account that owns the dataset, and not for another user', async () => {
+    const owner = await makeUserWithDataset('rt-pro@test.io');
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const s = open(owner.token);
+    await nextEvent(s, ['connect']);
+    s.emit('stream:join', { datasetId: owner.datasetId });
+    const evt = await nextEvent(s, ['stream:error', 'stream:tick']);
+    expect(evt.name).toBe('stream:tick');
+    expect(evt.data).toMatchObject({ datasetId: owner.datasetId });
+
+    const other = await makeUserWithDataset('rt-other@test.io');
+    users.setSubscription(other.userId, { tier: 'pro' });
+    const s2 = open(other.token);
+    await nextEvent(s2, ['connect']);
+    s2.emit('stream:join', { datasetId: owner.datasetId });
+    const evt2 = await nextEvent(s2, ['stream:error', 'stream:tick']);
+    expect(evt2.name).toBe('stream:error');
+    expect(evt2.data).toMatchObject({ error: 'Dataset not found.' });
+  });
+});
+
+describe('analytics payload cap', () => {
+  it('rejects oversized event payloads', async () => {
+    const { token } = await makeUserWithDataset('rt-analytics@test.io');
+    const res = await request(app)
+      .post('/api/analytics/events')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ type: 'spam', payload: { blob: 'x'.repeat(10_000) } });
+    expect(res.status).toBe(413);
+  });
+});
