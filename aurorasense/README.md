@@ -4,7 +4,7 @@
 
 - **Backend** — Node 22 / Express / TypeScript, JWT auth, tier-gated Stripe billing, Socket.io realtime, deterministic AI mapping engine, optional OpenAI narrative enrichment.
 - **Frontend** — React 18 / TypeScript / Vite, React Three Fiber (5 environments), Tone.js sonification, Zustand, Tailwind v4.
-- **Tests** — 12 integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, and analytics.
+- **Tests** — server integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, analytics, and realtime socket access, plus a client copy guard. Run `npm test` from this folder.
 
 ---
 
@@ -85,7 +85,7 @@ server/src/
   services/           tiers · parser · synesthesia engine
   routes/             auth · datasets · mappings · profile · billing · analytics
   index.ts            HTTP + Socket.io realtime stream simulator
-  __tests__/          12 integration tests (vitest + supertest)
+  __tests__/          integration tests (vitest + supertest + socket.io-client)
 client/src/
   pages/              Landing · Auth · Onboarding quiz · Studio
   three/              SceneRoot + 5 environments (R3F)
