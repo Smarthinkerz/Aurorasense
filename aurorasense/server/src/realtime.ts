@@ -40,6 +40,17 @@ export function attachRealtime(server: http.Server) {
     return null;
   }
 
+  /** Stops the simulator for any dataset room that has no listeners left. */
+  function stopIdleStreams() {
+    for (const [datasetId, timer] of streams) {
+      const room = io.sockets.adapter.rooms.get(`ds:${datasetId}`);
+      if (!room || room.size === 0) {
+        clearInterval(timer);
+        streams.delete(datasetId);
+      }
+    }
+  }
+
   io.on('connection', (socket) => {
     socket.on('stream:join', (payload: unknown) => {
       try {
@@ -85,19 +96,14 @@ export function attachRealtime(server: http.Server) {
 
     socket.on('stream:leave', (payload: unknown) => {
       const datasetId = normalizeDatasetId(payload);
-      if (datasetId) socket.leave(`ds:${datasetId}`);
+      if (!datasetId) return;
+      socket.leave(`ds:${datasetId}`);
+      stopIdleStreams();
     });
 
     socket.on('disconnecting', () => {
-      setTimeout(() => {
-        for (const [datasetId, timer] of streams) {
-          const room = io.sockets.adapter.rooms.get(`ds:${datasetId}`);
-          if (!room || room.size === 0) {
-            clearInterval(timer);
-            streams.delete(datasetId);
-          }
-        }
-      }, 100);
+      // Rooms are only emptied after this event, so check on the next tick.
+      setTimeout(stopIdleStreams, 100);
     });
   });
 
@@ -106,5 +112,7 @@ export function attachRealtime(server: http.Server) {
     streams.clear();
     io.close();
   };
-  return { io, close };
+  /** Number of running stream simulators; exposed for tests and health checks. */
+  const activeStreams = () => streams.size;
+  return { io, close, activeStreams };
 }
