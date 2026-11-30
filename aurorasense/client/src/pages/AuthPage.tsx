@@ -40,12 +40,13 @@ export default function AuthPage() {
           aurora<span className="aurora-text">sense</span>
         </Link>
         <div className="card p-6">
-          <div className="mb-6 grid grid-cols-2 rounded-full border border-line p-1 text-sm">
+          <div className="mb-6 grid grid-cols-2 rounded-full border border-line p-1 text-sm" role="group" aria-label="Account mode">
             {(['login', 'register'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
+                aria-pressed={mode === m}
                 className={`rounded-full py-1.5 transition-colors ${mode === m ? 'bg-panel-2 text-ink' : 'text-dim'}`}
               >
                 {m === 'login' ? 'Sign in' : 'Create account'}
@@ -54,9 +55,25 @@ export default function AuthPage() {
           </div>
           <form onSubmit={submit} className="space-y-3">
             {mode === 'register' && (
-              <input className="field" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+              <>
+                <label htmlFor="auth-name" className="sr-only">
+                  Name
+                </label>
+                <input
+                  id="auth-name"
+                  className="field"
+                  placeholder="Name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="name"
+                />
+              </>
             )}
+            <label htmlFor="auth-email" className="sr-only">
+              Email
+            </label>
             <input
+              id="auth-email"
               className="field"
               type="email"
               required
@@ -65,7 +82,11 @@ export default function AuthPage() {
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
             />
+            <label htmlFor="auth-password" className="sr-only">
+              Password
+            </label>
             <input
+              id="auth-password"
               className="field"
               type="password"
               required
@@ -75,8 +96,12 @@ export default function AuthPage() {
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
             />
-            {error && <p className="text-sm text-magenta">{error}</p>}
-            <button className="btn-primary w-full" disabled={busy}>
+            {error && (
+              <p className="text-sm text-magenta" role="alert">
+                {error}
+              </p>
+            )}
+            <button type="submit" className="btn-primary w-full" disabled={busy}>
               {busy ? 'One moment…' : mode === 'register' ? 'Create account' : 'Sign in'}
             </button>
           </form>
