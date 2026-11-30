@@ -25,6 +25,23 @@ describe('parseCsv', () => {
     expect(parseCsv(lines.join('\n'), 10).rowCount).toBe(10);
   });
 
+  it('reports whether rows beyond the cap were dropped', () => {
+    expect(parseCsv('n\n1\n2\n3\n', 3).truncated).toBe(false);
+    const capped = parseCsv('n\n1\n2\n3\n4\n', 3);
+    expect(capped.truncated).toBe(true);
+    expect(capped.rowCount).toBe(3);
+  });
+
+  it('stops parsing at the cap instead of reading the whole file', () => {
+    // The unclosed quote far past the cap would throw if the parser kept going.
+    const lines = ['n'];
+    for (let i = 0; i < 20; i++) lines.push(String(i));
+    lines.push('"broken');
+    const parsed = parseCsv(lines.join('\n'), 5);
+    expect(parsed.rowCount).toBe(5);
+    expect(parsed.truncated).toBe(true);
+  });
+
   it('does not let a __proto__ header pollute object prototypes', () => {
     const csv = '__proto__,value\npolluted,1\nstill,2\n';
     try {

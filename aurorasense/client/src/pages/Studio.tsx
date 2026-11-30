@@ -36,7 +36,11 @@ export default function Studio() {
         const res = await api.upload('/datasets', form);
         await studio.loadDatasets();
         studio.selectDataset(res.dataset.id);
-        setNotice(`"${res.dataset.name}" parsed: ${res.dataset.rowCount} rows.`);
+        setNotice(
+          res.truncated
+            ? `"${res.dataset.name}" parsed: the first ${res.dataset.rowCount} rows were kept. Larger files are trimmed to this limit.`
+            : `"${res.dataset.name}" parsed: ${res.dataset.rowCount} rows.`,
+        );
       } catch (err) {
         setNotice(err instanceof Error ? err.message : 'Upload failed.');
       } finally {
