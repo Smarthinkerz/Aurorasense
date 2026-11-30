@@ -200,6 +200,10 @@ export const mappings = {
   },
 };
 
+/** Server recorded event types use this prefix; clients may not send them. */
+export const SYSTEM_EVENT_PREFIX = 'system:';
+export const UPLOAD_EVENT = 'system:dataset_upload';
+
 export const events = {
   create(data: { userId: string | null; type: string; payload: string }) {
     db.prepare('INSERT INTO analytics_events (id, userId, type, payload) VALUES (?, ?, ?, ?)').run(
@@ -209,6 +213,10 @@ export const events = {
       data.payload,
     );
   },
+  countTypeSince: (userId: string, type: string, isoDate: string) =>
+    (db
+      .prepare('SELECT COUNT(*) AS n FROM analytics_events WHERE userId = ? AND type = ? AND createdAt >= ?')
+      .get(userId, type, isoDate) as { n: number }).n,
   summaryByUser: (userId: string) =>
     db
       .prepare('SELECT type, COUNT(*) AS count FROM analytics_events WHERE userId = ? GROUP BY type')
