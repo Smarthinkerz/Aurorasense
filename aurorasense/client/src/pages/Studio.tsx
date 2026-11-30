@@ -1,5 +1,5 @@
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { io, type Socket } from 'socket.io-client';
 import { api, tokenStore, ApiError } from '../lib/api';
 import { useAuth, useStudio } from '../store';
