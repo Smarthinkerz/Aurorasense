@@ -199,7 +199,7 @@ export default function Studio() {
                   <button
                     aria-label={`Delete ${d.name}`}
                     onClick={() => void studio.removeDataset(d.id)}
-                    className="hidden rounded p-1 text-dim hover:text-magenta group-hover:block"
+                    className="rounded p-1 text-dim opacity-0 hover:text-magenta focus-visible:opacity-100 group-hover:opacity-100"
                   >
                     ✕
                   </button>
@@ -326,7 +326,7 @@ export default function Studio() {
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={toggleRecord}>
           {recording ? '■ Stop recording' : '● Record video'}
         </button>
-        <div className="min-w-0 flex-1 truncate text-right text-xs text-dim">
+        <div role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-right text-xs text-dim">
           {playing && cursor !== null && studio.mapping
             ? `playing: ${studio.mapping.points.find((p) => p.id === cursor)?.label ?? ''}`
             : (studio.error ?? notice ?? studio.mapping?.narrative ?? '')}

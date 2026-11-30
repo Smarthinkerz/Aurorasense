@@ -1,0 +1,139 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import type { SynestheticMapping } from '../types';
+
+// The 3D scene, audio engine and socket are replaced so the test runs in a plain DOM
+// and nothing leaves the process.
+vi.mock('../three/SceneRoot', () => ({
+  SceneRoot: ({ onCanvasReady }: { onCanvasReady: (c: HTMLCanvasElement) => void }) => (
+    <canvas data-testid="scene" ref={(c) => c && onCanvasReady(c)} />
+  ),
+}));
+vi.mock('../audio/useSonification', () => ({
+  useSonification: () => ({ playing: false, cursor: null, toggle: vi.fn(), playPoint: vi.fn() }),
+}));
+vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+
+import Studio from '../pages/Studio';
+import { useAuth, useStudio } from '../store';
+
+const fetchMock = vi.fn();
+
+const dataset = {
+  id: 'd1',
+  name: 'sales.csv',
+  sourceType: 'csv',
+  live: false,
+  rowCount: 3,
+  columns: [{ name: 'amount', kind: 'numeric', nullCount: 0 }],
+  createdAt: '2026-11-30T00:00:00Z',
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+/** Routes each request by method and path. Unknown requests fail the test loudly. */
+function route(handlers: Record<string, (init?: RequestInit) => Response>) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${url}`;
+    const h = handlers[key];
+    if (!h) throw new Error(`Unexpected request: ${key}`);
+    return h(init);
+  });
+}
+
+const baseHandlers = {
+  'GET /api/datasets': () => json({ datasets: [dataset], uploadsRemaining: 4, tier: null }),
+  'GET /api/mappings/environments': () => json({ environments: [] }),
+  'POST /api/analytics/events': () => json({ ok: true }),
+};
+
+const initialStudio = useStudio.getState();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+  useStudio.setState(initialStudio, true);
+  useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'free' } });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderStudio() {
+  return render(
+    <MemoryRouter>
+      <Studio />
+    </MemoryRouter>,
+  );
+}
+
+describe('Studio', () => {
+  it('lists datasets and lets keyboard users reach the delete button', async () => {
+    route(baseHandlers);
+    renderStudio();
+    const del = await screen.findByRole('button', { name: 'Delete sales.csv' });
+    // `hidden` is display:none, which removes the button from the tab order.
+    expect(del.className.split(/\s+/)).not.toContain('hidden');
+    expect(screen.getByText('4 left this month')).toBeTruthy();
+  });
+
+  it('deletes a dataset through the API and removes it from the list', async () => {
+    route({ ...baseHandlers, 'DELETE /api/datasets/d1': () => json({ ok: true }) });
+    renderStudio();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete sales.csv' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete sales.csv' })).toBeNull());
+    expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/datasets/d1' && i?.method === 'DELETE')).toBe(true);
+  });
+
+  it('announces the upload result, including when rows were trimmed', async () => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () => json({ dataset: { ...dataset, id: 'd2', name: 'big.csv', rowCount: 50 }, truncated: true }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['a,b\n1,2\n'], 'big.csv', { type: 'text/csv' });
+    fireEvent.change(input, { target: { files: [file] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status.textContent).toContain('the first 50 rows were kept'));
+  });
+
+  it('keeps video capture for Pro and tells free users why', async () => {
+    route(baseHandlers);
+    const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    await screen.findByTestId('scene');
+    fireEvent.click(screen.getByRole('button', { name: /Record video/ }));
+    expect(screen.getByRole('status').textContent).toBe('Video capture is a Pro feature. Image export is free.');
+  });
+
+  it('shows the upgrade button only on the free tier and starts checkout for Pro', async () => {
+    let checkoutBody: unknown = null;
+    route({
+      ...baseHandlers,
+      'POST /api/billing/checkout': (init) => {
+        checkoutBody = JSON.parse(String(init?.body));
+        return json({ error: 'Checkout failed.' }, 500);
+      },
+    });
+    renderStudio();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Pro' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Checkout failed.'));
+    expect(checkoutBody).toEqual({ tier: 'pro' });
+
+    cleanup();
+    useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'pro' } });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    expect(screen.queryByRole('button', { name: 'Upgrade to Pro' })).toBeNull();
+  });
+});
