@@ -2,27 +2,22 @@
 
 ## Last run
 - Started: 2026-11-30 17:27 (Muscat, UTC+4)
-- Finished: (in progress)
-- State: RUNNING
+- Finished: 2026-11-30 17:36 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, client and server build, tests, npm audit (prod and full). Start of run: build green, 35 server + 7 client tests green, prod audit 0.
-- Full audit (dev included) showed 2 critical (tinypool), 1 high, 3 moderate (vitest mocker, esbuild dev server). All dev tooling.
-- Auth routes: login and register already rate limited (authLimiter in app.ts). Item closed.
-- JWT_SECRET is required in production (config throws without it). OK.
-- Parser: Math.min/Math.max spread over numeric columns overflowed the stack on large columns (confirmed with a 300,000 row test).
-- SceneRoot chunk: the weight is three.js and drei, not the environments (about 245 lines). Splitting environments would save little; deprioritized.
-- Deployment: still no hosting found for AuroraSense, so no live URL. Local verification instead (below).
+- npm ci, lint, type check and build (client and server), tests, npm audit. Start of run: all green (36 server + 17 client tests), audit 0 vulnerabilities.
+- Parser: parseCsv parsed the whole upload into memory before trimming to MAX_STORED_ROWS, and the upload message said "N rows" without saying the rest were dropped.
+- Accessibility: AuthPage inputs had placeholders only, no labels; error text was not announced. Studio controls checked: delete buttons have aria-label, file input is driven by a labeled button. OK.
+- Deployment: still no hosting found for AuroraSense, so no live URL.
 
 ## Merged to main this run (merge commits, CI green on each)
-- #12 Compute column min and max with a loop (stack overflow on large columns). +1 test, fails on old code.
-- #13 Add ESLint (typescript-eslint, react hooks) with `npm run lint` (zero warnings) and a CI lint step. Fixed 2 findings.
-- #14 Client tests for the API client and auth and studio stores (10 tests, fetch and localStorage mocked).
-- #15 Upgrade dev tooling: vite 8.3, vitest 5.1, @vitejs/plugin-react 6.3. `npm audit` (dev and prod): 0 vulnerabilities.
-- main now: lint clean, 36 server + 17 client tests pass, build passes.
+- #16 Stop CSV parsing at the stored row cap (csv-parse `to`), return a `truncated` flag, Studio says "the first N rows were kept" when a file is trimmed. +2 tests, both fail on old code.
+- #17 Label the sign in fields (visually hidden labels), aria-pressed on the mode toggle, role=alert on errors. Adds happy-dom and Testing Library (dev only) for component tests. +4 tests, all fail on old markup.
+- main now: lint clean, 38 server + 21 client tests pass, build passes, CI green, audit 0.
 
 ## Verified
-- No live deployment exists. Final main built and served locally by the server, driven with headless Chromium: landing renders with the 3D canvas, register leads to onboarding, Studio loads with the free tier upload counter, no page errors, /api/health ok.
+- No live deployment exists. Final main built and served locally (MAX_STORED_ROWS=50), driven with headless Chromium: register via the labeled fields leads to onboarding, Studio upload of a 120 row CSV shows "the first 50 rows were kept", no page errors, /api/health ok.
 
 ## Open pull requests
 - None.
@@ -34,8 +29,8 @@
 - Repo root has a stray package-lock.json outside the aurorasense/ app folder; harmless, confirm it can be deleted.
 
 ## Next steps (in order)
-1. Studio component tests (upload, export gating for free tier, upgrade button) with a DOM test environment (jsdom or happy-dom) and the API mocked.
-2. Parser memory: parseCsv parses the whole file before slicing to maxStoredRows; stop parsing at the cap (csv-parse `to` option) and report the true row count honestly. Add tests.
-3. Server tests for the analytics and profile routes (auth required, input validation) if any gaps remain; check coverage with vitest --coverage.
-4. Accessibility pass on Landing, AuthPage and Studio (labels on inputs: AuthPage inputs use placeholder only; button names; focus states).
+1. Studio component tests now that happy-dom and Testing Library are in place: upload notice, export gating for free tier, upgrade button, delete dataset (API mocked; the 3D canvas will need SceneRoot mocked).
+2. Onboarding and Landing component tests and an accessibility pass on them (labels, button names, focus states, heading order).
+3. Server coverage check (vitest --coverage) for analytics and profile routes; add tests for any gaps in auth and input validation.
+4. parseJson still JSON.parses the full upload (bounded by MAX_UPLOAD_BYTES, 10 MB); consider a lower cap or streaming only if memory becomes a problem.
 5. Chunk caching: split three.js and drei into a vendor chunk so app releases do not bust the 3D library cache (low priority).
