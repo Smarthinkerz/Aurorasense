@@ -1,4 +1,4 @@
-import { datasets } from '../db.js';
+import { datasets, events, UPLOAD_EVENT } from '../db.js';
 
 export type Tier = 'free' | 'pro' | 'enterprise';
 
@@ -66,6 +66,8 @@ export function uploadsRemaining(userId: string, tier: string): number | null {
   monthStart.setUTCDate(1);
   monthStart.setUTCHours(0, 0, 0, 0);
   const iso = monthStart.toISOString().slice(0, 19).replace('T', ' ');
-  const used = datasets.countSince(userId, iso);
+  // Uploads are logged as events so deleting a dataset does not hand back a
+  // free upload. Datasets created before the log existed still count.
+  const used = Math.max(datasets.countSince(userId, iso), events.countTypeSince(userId, UPLOAD_EVENT, iso));
   return Math.max(0, spec.uploadsPerMonth - used);
 }

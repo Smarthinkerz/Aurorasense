@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { datasets } from '../db.js';
+import { datasets, events, UPLOAD_EVENT } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { parseCsv, parseJson, parseText } from '../services/parser.js';
@@ -38,7 +38,11 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       name: z.string().min(1).max(120).optional(),
       sourceType: z.enum(['csv', 'json', 'text']).optional(),
       content: z.string().max(config.maxUploadBytes).optional(),
-      live: z.coerce.boolean().optional(),
+      // Multipart forms send strings, so "false" must stay false.
+      live: z
+        .union([z.boolean(), z.enum(['true', 'false', '1', '0', 'on', 'off'])])
+        .transform((v) => v === true || v === 'true' || v === '1' || v === 'on')
+        .optional(),
     })
     .safeParse(req.body ?? {});
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
@@ -84,6 +88,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       columns: JSON.stringify(parsed.columns),
       rows: JSON.stringify(parsed.rows),
     });
+    events.create({ userId: req.user!.id, type: UPLOAD_EVENT, payload: JSON.stringify({ datasetId: dataset.id }) });
     res.status(201).json({
       dataset: {
         id: dataset.id,

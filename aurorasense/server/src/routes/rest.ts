@@ -1,7 +1,7 @@
 import { Router, raw } from 'express';
 import Stripe from 'stripe';
 import { z } from 'zod';
-import { datasets, events, mappings, profiles, users } from '../db.js';
+import { SYSTEM_EVENT_PREFIX, datasets, events, mappings, profiles, users } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
@@ -179,6 +179,9 @@ analyticsRouter.post('/events', (req, res) => {
     .object({ type: z.string().min(1).max(64), payload: z.record(z.string(), z.unknown()).optional() })
     .safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Event needs a type.' });
+  if (body.data.type.startsWith(SYSTEM_EVENT_PREFIX)) {
+    return res.status(400).json({ error: 'That event type is reserved.' });
+  }
   const payload = JSON.stringify(body.data.payload ?? {});
   if (payload.length > MAX_EVENT_PAYLOAD_CHARS) {
     return res.status(413).json({ error: 'Event payload is too large.' });
