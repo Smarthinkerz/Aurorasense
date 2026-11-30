@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { HeroAurora } from '../three/SceneRoot';
 import { api } from '../lib/api';
 import { useAuth } from '../store';
 import type { TierSpec } from '../types';
+
+// The 3D hero pulls in three.js; load it after the page copy is on screen.
+const HeroAurora = lazy(() => import('../three/SceneRoot').then((m) => ({ default: m.HeroAurora })));
 
 const SENSES = [
   {
@@ -61,7 +63,9 @@ export default function Landing() {
       {/* Hero — the aurora ribbon is a real sample dataset */}
       <section className="relative mx-auto max-w-6xl px-6">
         <div className="pointer-events-none absolute inset-x-0 top-8 -z-0 h-[420px] opacity-90">
-          <HeroAurora />
+          <Suspense fallback={null}>
+            <HeroAurora />
+          </Suspense>
         </div>
         <div className="relative z-10 pt-24 pb-16 text-center">
           <p className="mb-4 text-xs uppercase tracking-[0.3em] text-dim">synesthetic data intelligence</p>
