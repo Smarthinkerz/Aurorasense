@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './store';
 import Landing from './pages/Landing';
 import AuthPage from './pages/AuthPage';
