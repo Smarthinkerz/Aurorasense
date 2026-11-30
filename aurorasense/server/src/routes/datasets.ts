@@ -99,6 +99,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
         columns: parsed.columns,
         createdAt: dataset.createdAt,
       },
+      truncated: parsed.truncated === true,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'The file could not be parsed.';

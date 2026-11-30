@@ -18,6 +18,8 @@ export interface ParsedDataset {
   rows: Row[];
   columns: ColumnStats[];
   rowCount: number;
+  /** True when the source had more rows than were stored. */
+  truncated?: boolean;
 }
 
 const MAX_CATEGORIES = 24;
@@ -35,8 +37,12 @@ export function parseCsv(text: string, maxRows: number): ParsedDataset {
     trim: true,
     relax_column_count: true,
     bom: true,
+    // Stop at the storage cap instead of parsing the whole file into memory.
+    // One extra record is read so callers can tell the file was truncated.
+    to: maxRows + 1,
   });
-  return analyze(records.slice(0, maxRows));
+  const truncated = records.length > maxRows;
+  return { ...analyze(records.slice(0, maxRows)), truncated };
 }
 
 export function parseJson(text: string, maxRows: number): ParsedDataset {
@@ -60,7 +66,7 @@ export function parseJson(text: string, maxRows: number): ParsedDataset {
       return flat;
     });
   if (!records.length) throw new Error('No usable rows found in JSON.');
-  return analyze(records.slice(0, maxRows));
+  return { ...analyze(records.slice(0, maxRows)), truncated: records.length > maxRows };
 }
 
 /** Natural-language / free text → word-frequency dataset. */
