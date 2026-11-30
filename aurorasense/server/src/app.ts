@@ -67,7 +67,6 @@ export function createApp() {
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
 
   // Central error handler
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const status = err.status || (err.message?.includes('File too large') ? 413 : 500);
     const message =
