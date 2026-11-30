@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import AuthPage from '../pages/AuthPage';
+
+// Every request is answered here; nothing leaves the process.
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/auth" element={<AuthPage />} />
+        <Route path="/studio" element={<p>Studio page</p>} />
+        <Route path="/onboarding" element={<p>Onboarding page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('AuthPage accessibility', () => {
+  it('labels every field so screen readers can name it', () => {
+    renderAt('/auth?mode=register');
+    expect(screen.getByLabelText('Name')).toBeTruthy();
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+  });
+
+  it('marks the active mode button as pressed', () => {
+    renderAt('/auth');
+    const signIn = screen.getByRole('button', { name: 'Sign in', pressed: true });
+    expect(signIn).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account', pressed: false }));
+    expect(screen.getByRole('button', { name: 'Create account', pressed: true })).toBeTruthy();
+  });
+
+  it('announces a failed sign in as an alert', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Invalid email or password.' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrongpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Invalid email or password.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/auth/login');
+  });
+
+  it('goes to the studio after a successful sign in', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ token: 't', user: { id: 'u1', email: 'a@example.com', name: null, tier: 'free' } }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'rightpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    await waitFor(() => expect(screen.getByText('Studio page')).toBeTruthy());
+  });
+});
