@@ -1,9 +1,9 @@
 # AuroraSense agent status
 
 ## Last run
-- Started: 2026-11-30 11:27 (Muscat, UTC+4)
-- Finished: 2026-11-30 11:40 (Muscat, UTC+4)
-- State: FINISHED
+- Started: 2026-11-30 17:27 (Muscat, UTC+4)
+- Finished: (in progress)
+- State: RUNNING
 
 ## Audited
 - npm ci, client and server build, tests, npm audit (prod and full). Start of run: build green, 35 server + 7 client tests green, prod audit 0.
