@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCsv, parseJson, parseText } from '../services/parser.js';
+import { analyze, parseCsv, parseJson, parseText } from '../services/parser.js';
 
 describe('parseCsv', () => {
   it('parses headers, strips a BOM and detects column kinds', () => {
@@ -53,5 +53,16 @@ describe('parseText', () => {
   it('builds a word frequency dataset', () => {
     const out = parseText('aurora aurora sense data data data', 100);
     expect(out.rows[0]).toMatchObject({ word: 'data' });
+  });
+});
+
+describe('analyze on large columns', () => {
+  it('computes min and max for a numeric column too large to spread', () => {
+    const n = 300_000;
+    const records = Array.from({ length: n }, (_, i) => ({ v: String(i - 1000) }));
+    const { columns } = analyze(records);
+    expect(columns[0].kind).toBe('numeric');
+    expect(columns[0].min).toBe(-1000);
+    expect(columns[0].max).toBe(n - 1001);
   });
 });

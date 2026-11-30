@@ -91,13 +91,20 @@ export function analyze(records: Record<string, string>[]): ParsedDataset {
     const numericRatio = nonEmpty.length ? nums.length / nonEmpty.length : 0;
 
     if (nonEmpty.length && numericRatio > 0.85) {
+      // A loop, not Math.min(...nums): spreading a large column overflows the call stack.
+      let min = Infinity;
+      let max = -Infinity;
+      for (const n of nums) {
+        if (n < min) min = n;
+        if (n > max) max = n;
+      }
       const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
       const variance = nums.reduce((a, b) => a + (b - mean) ** 2, 0) / nums.length;
       return {
         name,
         kind: 'numeric',
-        min: Math.min(...nums),
-        max: Math.max(...nums),
+        min,
+        max,
         mean,
         stddev: Math.sqrt(variance),
         nullCount,
