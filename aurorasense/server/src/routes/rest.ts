@@ -176,7 +176,7 @@ analyticsRouter.use(requireAuth);
 
 analyticsRouter.post('/events', (req, res) => {
   const body = z
-    .object({ type: z.string().min(1).max(64), payload: z.record(z.unknown()).optional() })
+    .object({ type: z.string().min(1).max(64), payload: z.record(z.string(), z.unknown()).optional() })
     .safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Event needs a type.' });
   const payload = JSON.stringify(body.data.payload ?? {});
