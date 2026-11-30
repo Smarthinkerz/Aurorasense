@@ -90,7 +90,10 @@ export default function Landing() {
       </section>
 
       {/* Senses */}
-      <section id="senses" className="mx-auto max-w-6xl px-6 py-20">
+      <section id="senses" aria-labelledby="senses-heading" className="mx-auto max-w-6xl px-6 py-20">
+        <h2 id="senses-heading" className="sr-only">
+          How it works
+        </h2>
         <div className="grid gap-5 sm:grid-cols-2">
           {SENSES.map((s) => (
             <article key={s.title} className="card p-6">

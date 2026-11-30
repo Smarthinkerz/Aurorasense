@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { useAuth } from '../store';
@@ -34,6 +34,18 @@ export default function Onboarding() {
   const [error, setError] = useState<string | null>(null);
   const setProfileDone = useAuth((s) => s.setProfileDone);
   const navigate = useNavigate();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstRender = useRef(true);
+
+  // The answer buttons are replaced on every step, so move focus to the new question
+  // instead of letting it fall back to the page.
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus();
+  }, [step]);
 
   const current = QUESTIONS[step];
   const progress = Math.round((step / QUESTIONS.length) * 100);
@@ -62,10 +74,17 @@ export default function Onboarding() {
     <div className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-xl">
         <p className="mb-2 text-xs uppercase tracking-[0.3em] text-dim">cognitive profile · {step + 1} / {QUESTIONS.length}</p>
-        <div className="mb-8 h-1 overflow-hidden rounded-full bg-line">
+        <div
+          role="progressbar"
+          aria-label="Profile progress"
+          aria-valuemin={1}
+          aria-valuemax={QUESTIONS.length}
+          aria-valuenow={step + 1}
+          className="mb-8 h-1 overflow-hidden rounded-full bg-line"
+        >
           <div className="h-full rounded-full transition-all" style={{ width: `${progress}%`, background: 'linear-gradient(90deg,#4fe3c1,#9d8cff)' }} />
         </div>
-        <h1 className="font-display text-2xl font-light leading-snug">{current.q}</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-light leading-snug outline-none">{current.q}</h1>
         <div className="mt-8 space-y-3">
           {current.options.map((opt, i) => (
             <button
@@ -87,7 +106,7 @@ export default function Onboarding() {
             Skip for now
           </button>
         </div>
-        {error && <p className="mt-4 text-sm text-magenta">{error}</p>}
+        {error && <p role="alert" className="mt-4 text-sm text-magenta">{error}</p>}
         <p className="mt-8 text-xs leading-relaxed text-dim">
           These answers tune your palette width, motion, density, and musical scale. Every world you generate is
           rendered in your personal synesthetic language. Retake the quiz any time from the studio.
