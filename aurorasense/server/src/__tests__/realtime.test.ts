@@ -105,3 +105,45 @@ describe('analytics payload cap', () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe('stream lifecycle', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('stops the simulator when the last listener sends stream:leave', async () => {
+    const owner = await makeUserWithDataset('rt-leave@test.io');
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const before = realtime.activeStreams();
+
+    const a = open(owner.token);
+    const b = open(owner.token);
+    await Promise.all([nextEvent(a, ['connect']), nextEvent(b, ['connect'])]);
+    a.emit('stream:join', { datasetId: owner.datasetId });
+    await nextEvent(a, ['stream:tick']);
+    b.emit('stream:join', owner.datasetId);
+    await nextEvent(b, ['stream:tick']);
+    expect(realtime.activeStreams()).toBe(before + 1);
+
+    // One listener leaving keeps the stream alive for the other.
+    a.emit('stream:leave', { datasetId: owner.datasetId });
+    await wait(150);
+    expect(realtime.activeStreams()).toBe(before + 1);
+
+    b.emit('stream:leave', owner.datasetId);
+    await wait(150);
+    expect(realtime.activeStreams()).toBe(before);
+  });
+
+  it('stops the simulator when the last listener disconnects', async () => {
+    const owner = await makeUserWithDataset('rt-disconnect@test.io');
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const before = realtime.activeStreams();
+    const s = open(owner.token);
+    await nextEvent(s, ['connect']);
+    s.emit('stream:join', { datasetId: owner.datasetId });
+    await nextEvent(s, ['stream:tick']);
+    expect(realtime.activeStreams()).toBe(before + 1);
+    s.disconnect();
+    await wait(300);
+    expect(realtime.activeStreams()).toBe(before);
+  });
+});
