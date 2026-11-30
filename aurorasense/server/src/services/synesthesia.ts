@@ -290,12 +290,20 @@ function round(n: number): string {
   return Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2);
 }
 
-/** Optional LLM narrative enrichment. No-op without OPENAI_API_KEY. */
-export async function narrate(mapping: SynestheticMapping, datasetName: string): Promise<string> {
+/** Upper bound on the optional narration call so a slow upstream cannot stall scene generation. */
+export const NARRATE_TIMEOUT_MS = 8000;
+
+/** Optional LLM narrative enrichment. No-op without OPENAI_API_KEY; falls back to the built-in narrative on any failure. */
+export async function narrate(
+  mapping: SynestheticMapping,
+  datasetName: string,
+  { timeoutMs = NARRATE_TIMEOUT_MS }: { timeoutMs?: number } = {},
+): Promise<string> {
   if (!config.openaiApiKey) return mapping.narrative;
   try {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
+      signal: AbortSignal.timeout(timeoutMs),
       headers: {
         Authorization: `Bearer ${config.openaiApiKey}`,
         'Content-Type': 'application/json',
