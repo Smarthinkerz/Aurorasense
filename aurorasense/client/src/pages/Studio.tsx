@@ -426,20 +426,23 @@ export default function Studio() {
           </section>
 
           <section>
-            <h2 className="mb-2 text-xs uppercase tracking-widest text-dim">Environments</h2>
-            <div className="space-y-1">
+            <h2 id="environments-heading" className="mb-2 text-xs uppercase tracking-widest text-dim">
+              Environments
+            </h2>
+            <div role="group" aria-labelledby="environments-heading" className="space-y-1">
               {studio.environments.map((env) => (
                 <button
                   key={env.id}
                   disabled={!env.available}
                   onClick={() => studio.selectEnvironment(env.id as EnvironmentId)}
+                  aria-pressed={env.id === studio.activeEnvironment}
                   className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                     env.id === studio.activeEnvironment ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
                   } ${!env.available ? 'opacity-40' : ''}`}
                   title={env.available ? env.description : 'Available on Pro'}
                 >
                   {env.label}
-                  {!env.available && <span className="ml-2 text-xs">Pro</span>}
+                  {!env.available && <span className="ml-2 text-xs">Pro only</span>}
                 </button>
               ))}
             </div>
@@ -528,7 +531,8 @@ export default function Studio() {
       {/* Bottom panel */}
       <footer className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3 text-sm">
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={() => void toggle()}>
-          {playing ? '⏸ Pause sonification' : '▶ Play the data'}
+          <span aria-hidden="true">{playing ? '⏸ ' : '▶ '}</span>
+          {playing ? 'Pause sonification' : 'Play the data'}
         </button>
         <button
           className={`btn-ghost !py-1.5 ${liveOn ? 'border-aurora/70' : ''}`}
@@ -536,7 +540,8 @@ export default function Studio() {
           onClick={() => setLiveOn((v) => !v)}
           title={user?.tier === 'free' ? 'Live streams are a Pro feature' : 'Simulated live feed from this dataset'}
         >
-          {liveOn ? '◉ Live on' : '○ Go live'}
+          <span aria-hidden="true">{liveOn ? '◉ ' : '○ '}</span>
+          {liveOn ? 'Live on' : 'Go live'}
         </button>
         <button
           className="btn-ghost !py-1.5"
@@ -544,7 +549,7 @@ export default function Studio() {
           onClick={() => stepPoint(-1)}
           aria-label="Previous point"
         >
-          ◀ Point
+          <span aria-hidden="true">◀ </span>Point
         </button>
         <button
           className="btn-ghost !py-1.5"
@@ -552,14 +557,15 @@ export default function Studio() {
           onClick={() => stepPoint(1)}
           aria-label="Next point"
         >
-          Point ▶
+          Point<span aria-hidden="true"> ▶</span>
         </button>
-        <span className="mx-2 h-5 w-px bg-line" />
+        <span aria-hidden="true" className="mx-2 h-5 w-px bg-line" />
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={exportPng}>
           Export image
         </button>
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={toggleRecord}>
-          {recording ? '■ Stop recording' : '● Record video'}
+          <span aria-hidden="true">{recording ? '■ ' : '● '}</span>
+          {recording ? 'Stop recording' : 'Record video'}
         </button>
         <div role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-right text-xs text-dim">
           {playing && cursor !== null && studio.mapping
