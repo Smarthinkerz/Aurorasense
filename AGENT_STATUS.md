@@ -2,24 +2,25 @@
 
 ## Last run
 - Started: 2026-12-01 11:28 (Muscat, UTC+4)
-- Finished: (in progress)
-- State: RUNNING
+- Finished: 2026-12-01 11:44 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, lint, type check and build (client and server), tests, npm audit. Start of run: all green (48 server + 31 client tests), audit 0 vulnerabilities.
-- Upload route (`POST /api/datasets`): any unknown extension (.xlsx, .png, .exe, none) was silently parsed as CSV; binary files were accepted; names taken from file names were not length capped (typed names are capped at 120), kept control characters and could be empty (".csv" gave a blank name).
-- Studio: dataset delete happened on one click with no confirmation, and a failed delete was an unhandled promise rejection with no message.
-- No coverage measurement existed. Baseline taken this run: server 91% lines, 69% branches; client 39% lines, 48% branches. Almost all uncovered client lines are the Three.js environments, scene and audio engine (mocked in tests) and App.tsx.
-- Deployment: GitHub shows two Railway deployments from July 2026 (environments "Aurorsense / production" and "thorough-joy / production"), both state failure, none since. No live URL to check.
+- npm ci, lint, type check, build (client and server), tests, npm audit on main 88b83d0. Lint, build and tests green (57 server + 33 client), but npm audit showed a new critical advisory: cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m), via eslint and drei's cross-env. CI's `npm audit --omit=dev --audit-level=high` step would have failed every PR.
+- Upload route: pasted `content` skipped the NUL byte (binary) check that files get; the 402 quota message hardcoded "3 free uploads".
+- Client coverage gap: useSonification had no tests. Studio 3D points were mouse only.
+- Deployment: still none. GitHub shows only the two failed Railway deployments from July 2026.
 
-## Merged to main this run (merge commits, CI green on each and on main)
-- #21 Upload hardening: unsupported extensions return 415, binary files 422, clean capped names with "Untitled dataset" fallback, blank typed names rejected. +9 server tests (7 fail on old code), incl. the 413 size limit.
-- #22 Delete confirmation in Studio: inline "This cannot be undone." step, focus on Cancel, Escape cancels and restores focus, focus moves to Upload after delete, errors announced. 3 tests replace the one-click test (all 3 fail on old code).
-- #23 Coverage: @vitest/coverage-v8 (dev only), `npm run test:coverage`, CI runs it with floors a few points under baseline (server 85/63/88/86, client 35/44/38/36 for statements/branches/functions/lines).
-- main now: lint clean, 57 server + 33 client tests pass, build passes, CI green, audit 0.
+## Merged to main this run (merge commits, CI green on each and on main 29a783c)
+- #24 Security: cross-spawn 7.0.6 -> 7.1.2 (lockfile only). npm audit 0.
+- #25 Pasted content with NUL bytes returns 422 BINARY and stores nothing. +2 server tests.
+- #26 Quota message built from the tier spec via uploadLimitMessage(); same wording today. +2 server tests.
+- #27 7 tests for useSonification (Tone.js mocked). Client coverage 39% -> 50% lines, 48% -> 52% branches; floors raised to 46/48/45/47.
+- #28 Studio keyboard access: scene is a focusable group, arrow keys and Previous/Next point buttons select a point, play its note and announce "Point n of N: label, note X". +2 Studio tests.
+- main now: lint and type check clean, 61 server + 42 client tests, coverage floors pass, build passes, audit 0.
 
 ## Verified
-- No working deployment. Final main (88b83d0) built and run locally in production mode (throwaway JWT_SECRET, temp SQLite) and driven with headless Chromium: a renamed .xlsx is refused with the new message, a CSV uploads and is announced, delete opens the confirm step with focus on Cancel, Escape returns focus to the delete button, confirming deletes and announces it, focus lands on Upload, no page errors, /api/health ok. Server stopped by PID.
+- No working deployment to check. Final main (29a783c) built and run locally in production mode (throwaway JWT_SECRET, temp SQLite), driven with headless Chromium: pasted NUL content -> 422 BINARY; CSV upload, Generate world, arrow keys and Next point announce the right points; 4th free upload -> 402 with the spec based message; no page errors; /api/health ok. Server stopped by PID.
 
 ## Open pull requests
 - None.
@@ -29,13 +30,12 @@
 - Enterprise tier ($299) shows no features beyond Pro because collaboration and API access are not built. Decide: build them, or change the tier.
 - Payments: the app uses Stripe (not Tap). Checkout, webhook and the "Checkout is not configured ... add Stripe keys" notice (dash and developer wording in customer copy) left untouched per the payments rule. Decide provider and wording.
 - Repo root has a stray package-lock.json outside the aurorasense/ app folder; harmless, confirm it can be deleted.
-- Stale remote branches from merged PRs (agent/2026113*-*, agent/20261201-*) could be deleted; confirm if you want them pruned.
+- Stale remote branches from merged PRs (agent/2026113*-*, agent/20261201-*, now 28 PRs' worth) could be deleted; confirm if you want them pruned.
 
 ## Next steps (in order)
-1. Raise client coverage: tests for useSonification (mock AudioContext/Tone) and App routing guards, then lift the client floors.
-2. Studio keyboard pass: environment buttons, Play/Go live/Export controls, and the 3D canvas (points are mouse only; add a keyboard way to step through points and hear notes).
-3. Pasted content path: apply the same binary (NUL byte) check to the `content` field and test it.
-4. The 402 quota message hardcodes "3 free uploads"; build it from the tier spec so it cannot drift from tiers.ts.
-5. Server branch coverage is 69%; target the uncovered branches in synesthesia.ts and realtime.ts.
-6. parseJson still JSON.parses the full upload (bounded by the 10 MB limit); revisit only if memory becomes a problem.
-7. Chunk caching: split three.js and drei into a vendor chunk (low priority).
+1. App routing guard tests (Protected redirect to /auth, onboarding redirect) and Landing page tests; lift client floors again.
+2. Studio keyboard pass, rest: environment picker semantics (radio group?), Play/Live/Export/Record focus and labels with icons (the ▶ ◉ ● glyphs are read aloud).
+3. Server branch coverage (69%): uncovered branches in synesthesia.ts and realtime.ts.
+4. Pasted content is labeled "Pasted data" with no way to name it in the UI; check whether the client offers paste at all, and either add it or drop the API path from docs.
+5. parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
+6. Chunk caching: split three.js and drei into a vendor chunk (low priority).
