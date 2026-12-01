@@ -10,6 +10,34 @@ import { uploadsRemaining, tierSpec } from '../services/tiers.js';
 export const datasetsRouter = Router();
 datasetsRouter.use(requireAuth);
 
+const ACCEPTED_EXTENSIONS: Record<string, 'csv' | 'json' | 'text'> = {
+  csv: 'csv',
+  json: 'json',
+  txt: 'text',
+  md: 'text',
+};
+const MAX_NAME_LENGTH = 120;
+
+/** Turns an uploaded file name into a safe, readable dataset name. */
+export function datasetNameFromFile(originalName: string): string {
+  const base = originalName.split(/[\\/]/).pop() ?? '';
+  const cleaned = base
+    .replace(/\.[^.]+$/, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_NAME_LENGTH)
+    .trim();
+  return cleaned || 'Untitled dataset';
+}
+
+function fileExtension(originalName: string): string {
+  const base = originalName.split(/[\\/]/).pop() ?? '';
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: config.maxUploadBytes },
@@ -35,7 +63,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
 
   const body = z
     .object({
-      name: z.string().min(1).max(120).optional(),
+      name: z.string().trim().min(1).max(MAX_NAME_LENGTH).optional(),
       sourceType: z.enum(['csv', 'json', 'text']).optional(),
       content: z.string().max(config.maxUploadBytes).optional(),
       // Multipart forms send strings, so "false" must stay false.
@@ -52,12 +80,24 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
   let name = body.data.name;
 
   if (req.file) {
-    text = req.file.buffer.toString('utf-8');
-    name = name || req.file.originalname.replace(/\.[^.]+$/, '');
     if (!sourceType) {
-      const ext = (req.file.originalname.split('.').pop() || '').toLowerCase();
-      sourceType = ext === 'json' ? 'json' : ext === 'txt' || ext === 'md' ? 'text' : 'csv';
+      sourceType = ACCEPTED_EXTENSIONS[fileExtension(req.file.originalname)];
+      if (!sourceType) {
+        return res.status(415).json({
+          error: 'That file type is not supported. Upload a .csv, .json, .txt or .md file.',
+          code: 'FILE_TYPE',
+        });
+      }
     }
+    // Binary files (spreadsheets, images, archives) contain NUL bytes; text data never does.
+    if (req.file.buffer.includes(0)) {
+      return res.status(422).json({
+        error: 'That file looks binary. Export it as CSV or JSON and upload again.',
+        code: 'BINARY',
+      });
+    }
+    text = req.file.buffer.toString('utf-8');
+    name = name || datasetNameFromFile(req.file.originalname);
   } else if (body.data.content) {
     text = body.data.content;
     sourceType = sourceType || 'csv';
