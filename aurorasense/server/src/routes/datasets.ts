@@ -5,7 +5,7 @@ import { datasets, events, UPLOAD_EVENT } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { parseCsv, parseJson, parseText } from '../services/parser.js';
-import { uploadsRemaining, tierSpec } from '../services/tiers.js';
+import { uploadLimitMessage, uploadsRemaining, tierSpec } from '../services/tiers.js';
 
 export const datasetsRouter = Router();
 datasetsRouter.use(requireAuth);
@@ -56,7 +56,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
   const remaining = uploadsRemaining(req.user!.id, req.user!.tier);
   if (remaining !== null && remaining <= 0) {
     return res.status(402).json({
-      error: 'You have used all 3 free uploads this month. Upgrade to Pro for unlimited uploads.',
+      error: uploadLimitMessage(req.user!.tier),
       code: 'UPLOAD_LIMIT',
     });
   }

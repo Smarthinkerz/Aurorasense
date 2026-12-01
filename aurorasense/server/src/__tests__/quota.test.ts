@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
+import { TIERS, uploadLimitMessage } from '../services/tiers.js';
 
 const app = createApp();
 const CSV = 'a,b\n1,2\n3,4';
@@ -62,5 +63,37 @@ describe('free upload quota', () => {
       .field('live', 'true')
       .attach('file', Buffer.from(CSV), 'data.csv');
     expect(live.status).toBe(402);
+  });
+});
+
+describe('upload limit message', () => {
+  it('states the limit from the tier spec', () => {
+    expect(uploadLimitMessage('free')).toBe(
+      'You have used all 3 free uploads this month. Upgrade to Pro for unlimited uploads.',
+    );
+    const original = TIERS.free.uploadsPerMonth;
+    try {
+      TIERS.free.uploadsPerMonth = 1;
+      expect(uploadLimitMessage('free')).toBe(
+        'You have used your 1 free upload this month. Upgrade to Pro for unlimited uploads.',
+      );
+    } finally {
+      TIERS.free.uploadsPerMonth = original;
+    }
+  });
+
+  it('is what the API returns when the quota is used up', async () => {
+    const original = TIERS.free.uploadsPerMonth;
+    try {
+      TIERS.free.uploadsPerMonth = 1;
+      const token = await makeUser('quota-message@test.io');
+      expect((await upload(token)).status).toBe(201);
+      const blocked = await upload(token);
+      expect(blocked.status).toBe(402);
+      expect(blocked.body.error).toBe(uploadLimitMessage('free'));
+      expect(blocked.body.error).toContain('1 free upload ');
+    } finally {
+      TIERS.free.uploadsPerMonth = original;
+    }
   });
 });

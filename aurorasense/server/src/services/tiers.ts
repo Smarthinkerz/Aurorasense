@@ -71,3 +71,10 @@ export function uploadsRemaining(userId: string, tier: string): number | null {
   const used = Math.max(datasets.countSince(userId, iso), events.countTypeSince(userId, UPLOAD_EVENT, iso));
   return Math.max(0, spec.uploadsPerMonth - used);
 }
+
+/** Message shown when a tier's monthly upload quota is used up, built from the tier spec. */
+export function uploadLimitMessage(tier: string): string {
+  const limit = tierSpec(tier).uploadsPerMonth ?? 0;
+  const used = limit === 1 ? 'your 1 free upload' : `all ${limit} free uploads`;
+  return `You have used ${used} this month. Upgrade to Pro for unlimited uploads.`;
+}
