@@ -23,6 +23,6 @@ jobs:
           cache-dependency-path: aurorasense/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run lint
-      - run: npm test
+      - run: npm run test:coverage
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high

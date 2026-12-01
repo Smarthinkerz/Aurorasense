@@ -4,7 +4,7 @@
 
 - **Backend** — Node 22 / Express / TypeScript, JWT auth, tier-gated Stripe billing, Socket.io realtime, deterministic AI mapping engine, optional OpenAI narrative enrichment.
 - **Frontend** — React 18 / TypeScript / Vite, React Three Fiber (5 environments), Tone.js sonification, Zustand, Tailwind v4.
-- **Tests** — server integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, analytics, and realtime socket access, plus a client copy guard. Run `npm test` from this folder.
+- **Tests** — server integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, analytics, and realtime socket access, plus a client copy guard. Run `npm test` from this folder, or `npm run test:coverage` for a coverage summary (CI runs this and fails below the floors set in each `vitest.config.ts`).
 
 ---
 
