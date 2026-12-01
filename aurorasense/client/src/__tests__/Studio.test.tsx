@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { SynestheticMapping } from '../types';
 
@@ -107,11 +107,11 @@ describe('Studio', () => {
     renderStudio();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete sales.csv' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('group', { name: /Confirm delete/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete sales.csv' }));
     fireEvent.keyDown(screen.getByRole('group', { name: 'Confirm delete sales.csv' }), { key: 'Escape' });
-    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('group', { name: /Confirm delete/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Delete sales.csv' })).toBeTruthy();
     expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false);
   });
@@ -214,5 +214,32 @@ describe('Studio', () => {
     expect((screen.getByRole('button', { name: 'Next point' }) as HTMLButtonElement).disabled).toBe(true);
     act(() => useStudio.setState({ mapping: { environment: 'datascape', points: [], narrative: '' } as unknown as SynestheticMapping }));
     expect((screen.getByRole('button', { name: 'Previous point' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('names the controls without reading the icon glyphs and marks the active environment', async () => {
+    route({
+      ...baseHandlers,
+      'GET /api/mappings/environments': () =>
+        json({
+          environments: [
+            { id: 'datascape', label: 'Datascape', description: 'Rolling terrain', available: true },
+            { id: 'cosmic', label: 'Cosmic', description: 'Star field', available: false },
+          ],
+        }),
+    });
+    const mapping = { environment: 'datascape', points: [{ id: 1, label: 'A', note: 'C4' }], narrative: 'x' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    await screen.findByTestId('scene');
+
+    for (const name of ['Play the data', 'Go live', 'Previous point', 'Next point', 'Export image', 'Record video']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    const envs = screen.getByRole('group', { name: 'Environments' });
+    const datascape = within(envs).getByRole('button', { name: 'Datascape' });
+    const cosmic = within(envs).getByRole('button', { name: 'Cosmic Pro only' });
+    expect(datascape.getAttribute('aria-pressed')).toBe('true');
+    expect(cosmic.getAttribute('aria-pressed')).toBe('false');
+    expect((cosmic as HTMLButtonElement).disabled).toBe(true);
   });
 });
