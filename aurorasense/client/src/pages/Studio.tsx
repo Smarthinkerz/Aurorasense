@@ -11,7 +11,7 @@ import type { DatasetSummary, EnvironmentId } from '../types';
 const FORMAT_LABEL: Record<PasteFormat, string> = { csv: 'CSV', json: 'JSON', text: 'plain text' };
 
 export default function Studio() {
-  const { user, logout } = useAuth();
+  const { user, hasProfile, logout } = useAuth();
   const studio = useStudio();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -272,9 +272,19 @@ export default function Studio() {
               Upgrade to Pro
             </button>
           )}
-          <Link to="/onboarding" className="text-dim hover:text-ink" title="Retune your synesthetic profile">
-            Retune profile
-          </Link>
+          {hasProfile ? (
+            <Link to="/onboarding" className="text-dim hover:text-ink" title="Retune your synesthetic profile">
+              Retune profile
+            </Link>
+          ) : (
+            <Link
+              to="/onboarding"
+              className="text-aurora hover:text-ink"
+              title="Answer 15 questions so colors, shapes and sound are tuned to you"
+            >
+              Take the quiz
+            </Link>
+          )}
           <button className="text-dim hover:text-ink" onClick={logout}>
             Sign out
           </button>
