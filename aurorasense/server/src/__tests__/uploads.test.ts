@@ -103,3 +103,27 @@ describe('datasetNameFromFile', () => {
     expect(datasetNameFromFile('')).toBe('Untitled dataset');
   });
 });
+
+describe('pasted content', () => {
+  it('rejects pasted content that contains NUL bytes, like file uploads do', async () => {
+    const token = await proUser();
+    const res = await request(app)
+      .post('/api/datasets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'a,b\n1,\u00002', sourceType: 'csv' });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('BINARY');
+    const list = await request(app).get('/api/datasets').set('Authorization', `Bearer ${token}`);
+    expect(list.body.datasets).toHaveLength(0);
+  });
+
+  it('still accepts ordinary pasted CSV', async () => {
+    const token = await proUser();
+    const res = await request(app)
+      .post('/api/datasets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'a,b\n1,2', sourceType: 'csv' });
+    expect(res.status).toBe(201);
+    expect(res.body.dataset.name).toBe('Pasted data');
+  });
+});

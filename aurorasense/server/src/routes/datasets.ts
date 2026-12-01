@@ -99,6 +99,12 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
     text = req.file.buffer.toString('utf-8');
     name = name || datasetNameFromFile(req.file.originalname);
   } else if (body.data.content) {
+    if (body.data.content.includes('\u0000')) {
+      return res.status(422).json({
+        error: 'That content looks binary. Paste CSV, JSON or plain text.',
+        code: 'BINARY',
+      });
+    }
     text = body.data.content;
     sourceType = sourceType || 'csv';
     name = name || 'Pasted data';
