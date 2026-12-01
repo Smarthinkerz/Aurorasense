@@ -11,8 +11,9 @@ vi.mock('../three/SceneRoot', () => ({
     <canvas data-testid="scene" ref={(c) => c && onCanvasReady(c)} />
   ),
 }));
+const sonic = vi.hoisted(() => ({ playPoint: vi.fn() }));
 vi.mock('../audio/useSonification', () => ({
-  useSonification: () => ({ playing: false, cursor: null, toggle: vi.fn(), playPoint: vi.fn() }),
+  useSonification: () => ({ playing: false, cursor: null, toggle: vi.fn(), playPoint: sonic.playPoint }),
 }));
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
@@ -168,5 +169,50 @@ describe('Studio', () => {
     renderStudio();
     await screen.findByRole('button', { name: 'Delete sales.csv' });
     expect(screen.queryByRole('button', { name: 'Upgrade to Pro' })).toBeNull();
+  });
+
+  it('steps through points with the keyboard and the point buttons, playing and announcing each', async () => {
+    route(baseHandlers);
+    sonic.playPoint.mockClear();
+    const pts = [
+      { id: 10, label: 'North', note: 'C4' },
+      { id: 11, label: 'South', note: 'E4' },
+      { id: 12, label: 'East', note: 'G4' },
+    ];
+    const mapping = { environment: 'datascape', points: pts, narrative: 'A calm world.' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping, selectedPoint: null }));
+    const world = await screen.findByRole('group', { name: /arrow keys/ });
+    expect(world.tabIndex).toBe(0);
+
+    fireEvent.keyDown(world, { key: 'ArrowRight' });
+    expect(useStudio.getState().selectedPoint).toBe(10);
+    expect(sonic.playPoint).toHaveBeenLastCalledWith(pts[0]);
+    expect(screen.getByRole('status').textContent).toBe('Point 1 of 3: North, note C4');
+
+    fireEvent.keyDown(world, { key: 'ArrowLeft' });
+    expect(useStudio.getState().selectedPoint).toBe(12);
+    expect(screen.getByRole('status').textContent).toBe('Point 3 of 3: East, note G4');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next point' }));
+    expect(useStudio.getState().selectedPoint).toBe(10);
+    fireEvent.click(screen.getByRole('button', { name: 'Next point' }));
+    expect(useStudio.getState().selectedPoint).toBe(11);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous point' }));
+    expect(useStudio.getState().selectedPoint).toBe(10);
+    expect(sonic.playPoint).toHaveBeenCalledTimes(5);
+
+    fireEvent.keyDown(world, { key: 'a' });
+    expect(sonic.playPoint).toHaveBeenCalledTimes(5);
+  });
+
+  it('disables the point buttons when there are no points', async () => {
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    expect((screen.getByRole('button', { name: 'Next point' }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => useStudio.setState({ mapping: { environment: 'datascape', points: [], narrative: '' } as unknown as SynestheticMapping }));
+    expect((screen.getByRole('button', { name: 'Previous point' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
