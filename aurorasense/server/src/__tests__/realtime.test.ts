@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { io as connect, type Socket } from 'socket.io-client';
 import { createApp } from '../app.js';
-import { users } from '../db.js';
+import { datasets, users } from '../db.js';
 import { attachRealtime } from '../realtime.js';
 import { signToken } from '../middleware/auth.js';
 
@@ -145,5 +145,64 @@ describe('stream lifecycle', () => {
     s.disconnect();
     await wait(300);
     expect(realtime.activeStreams()).toBe(before);
+  });
+});
+
+describe('stream request validation', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('rejects a token that is not a valid signature', async () => {
+    const s = open('not-a-real-token');
+    const evt = await nextEvent(s, ['connect', 'connect_error']);
+    expect(evt.name).toBe('connect_error');
+  });
+
+  it('answers malformed join payloads with an error', async () => {
+    const owner = await makeUserWithDataset('rt-invalid@test.io');
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const s = open(owner.token);
+    await nextEvent(s, ['connect']);
+    for (const bad of [42, '', 'x'.repeat(80), { datasetId: 'x'.repeat(80) }, { other: 'field' }, null]) {
+      s.emit('stream:join', bad);
+      const evt = await nextEvent(s, ['stream:error', 'stream:tick']);
+      expect(evt).toEqual({ name: 'stream:error', data: { error: 'Invalid stream request.' } });
+    }
+  });
+
+  it('ignores malformed leave payloads and keeps the stream running', async () => {
+    const owner = await makeUserWithDataset('rt-badleave@test.io');
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const before = realtime.activeStreams();
+    const s = open(owner.token);
+    await nextEvent(s, ['connect']);
+    s.emit('stream:join', owner.datasetId);
+    await nextEvent(s, ['stream:tick']);
+    s.emit('stream:leave', 123);
+    s.emit('stream:leave', { nope: true });
+    await wait(150);
+    expect(realtime.activeStreams()).toBe(before + 1);
+    s.emit('stream:leave', owner.datasetId);
+    await wait(150);
+    expect(realtime.activeStreams()).toBe(before);
+  });
+
+  it('reports a generic error when starting the stream fails', async () => {
+    const owner = await makeUserWithDataset('rt-failure@test.io');
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const spy = vi.spyOn(datasets, 'findForUser').mockImplementationOnce(() => {
+      throw new Error('database unavailable');
+    });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const s = open(owner.token);
+      await nextEvent(s, ['connect']);
+      s.emit('stream:join', { datasetId: owner.datasetId });
+      const evt = await nextEvent(s, ['stream:error', 'stream:tick']);
+      expect(evt).toEqual({ name: 'stream:error', data: { error: 'Could not start the stream.' } });
+      expect(quiet).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      quiet.mockRestore();
+    }
   });
 });
