@@ -83,12 +83,45 @@ describe('Studio', () => {
     expect(screen.getByText('4 left this month')).toBeTruthy();
   });
 
-  it('deletes a dataset through the API and removes it from the list', async () => {
-    route({ ...baseHandlers, 'DELETE /api/datasets/d1': () => json({ ok: true }) });
+  it('asks for confirmation before deleting, then deletes through the API', async () => {
+    route({ ...baseHandlers, 'DELETE /api/datasets/d1': () => json({ deleted: true }) });
     renderStudio();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete sales.csv' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete sales.csv' })).toBeNull());
+    // Nothing is deleted yet, and focus starts on the safe choice.
+    const group = screen.getByRole('group', { name: 'Confirm delete sales.csv' });
+    expect(group.textContent).toContain('This cannot be undone.');
+    expect(document.activeElement?.textContent).toBe('Cancel');
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Confirm delete sales.csv' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Delete sales.csv' })).toBeNull();
     expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/datasets/d1' && i?.method === 'DELETE')).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('"sales.csv" deleted.');
+    expect(document.activeElement?.textContent).toContain('Upload');
+  });
+
+  it('cancels with the Cancel button or Escape and keeps the dataset', async () => {
+    route(baseHandlers);
+    renderStudio();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete sales.csv' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete sales.csv' }));
+    fireEvent.keyDown(screen.getByRole('group', { name: 'Confirm delete sales.csv' }), { key: 'Escape' });
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete sales.csv' })).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false);
+  });
+
+  it('shows the error and keeps the dataset when the delete fails', async () => {
+    route({ ...baseHandlers, 'DELETE /api/datasets/d1': () => json({ error: 'Dataset not found.' }, 404) });
+    renderStudio();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete sales.csv' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Dataset not found.'));
+    expect(screen.getByRole('group', { name: 'Confirm delete sales.csv' })).toBeTruthy();
   });
 
   it('announces the upload result, including when rows were trimmed', async () => {

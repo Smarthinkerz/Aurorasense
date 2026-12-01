@@ -50,6 +50,42 @@ export default function Studio() {
     [studio],
   );
 
+  /* ------------------------------ Delete ------------------------------- */
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
+
+  // Start on Cancel so a stray Enter never deletes data.
+  useEffect(() => {
+    if (confirmingId) cancelRef.current?.focus();
+  }, [confirmingId]);
+
+  const cancelDelete = useCallback(() => {
+    const id = confirmingId;
+    setConfirmingId(null);
+    if (id) requestAnimationFrame(() => deleteButtons.current.get(id)?.focus());
+  }, [confirmingId]);
+
+  const confirmDelete = useCallback(
+    async (id: string, name: string) => {
+      setDeleting(true);
+      try {
+        await studio.removeDataset(id);
+        setNotice(`"${name}" deleted.`);
+        setConfirmingId(null);
+        // The row is gone, so keep keyboard focus inside the datasets panel.
+        uploadButtonRef.current?.focus();
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'The dataset could not be deleted.');
+      } finally {
+        setDeleting(false);
+      }
+    },
+    [studio],
+  );
+
   /* ------------------------- Live data (socket) ------------------------ */
   const activeDataset = studio.datasets.find((d) => d.id === studio.activeDatasetId);
   const [liveOn, setLiveOn] = useState(false);
@@ -180,31 +216,71 @@ export default function Studio() {
               )}
             </div>
             <input ref={fileInput} type="file" accept=".csv,.json,.txt,.md" className="hidden" onChange={onFile} />
-            <button className="btn-ghost w-full" onClick={() => fileInput.current?.click()} disabled={uploading}>
+            <button
+              ref={uploadButtonRef}
+              className="btn-ghost w-full"
+              onClick={() => fileInput.current?.click()}
+              disabled={uploading}
+            >
               {uploading ? 'Parsing…' : 'Upload CSV · JSON · text'}
             </button>
             <ul className="mt-3 space-y-1">
-              {studio.datasets.map((d) => (
-                <li key={d.id} className="group flex items-center gap-2">
-                  <button
-                    onClick={() => studio.selectDataset(d.id)}
-                    className={`flex-1 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                      d.id === studio.activeDatasetId ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
-                    }`}
-                    title={`${d.rowCount} rows · ${d.columns.length} columns`}
+              {studio.datasets.map((d) =>
+                confirmingId === d.id ? (
+                  <li
+                    key={d.id}
+                    role="group"
+                    aria-label={`Confirm delete ${d.name}`}
+                    className="rounded-lg bg-panel-2 px-3 py-2 text-sm"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') cancelDelete();
+                    }}
                   >
-                    {d.name}
-                    <span className="ml-2 text-xs text-dim">{d.rowCount}r</span>
-                  </button>
-                  <button
-                    aria-label={`Delete ${d.name}`}
-                    onClick={() => void studio.removeDataset(d.id)}
-                    className="rounded p-1 text-dim opacity-0 hover:text-magenta focus-visible:opacity-100 group-hover:opacity-100"
-                  >
-                    ✕
-                  </button>
-                </li>
-              ))}
+                    <p className="truncate text-ink">Delete "{d.name}"? This cannot be undone.</p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        className="rounded px-2 py-1 text-xs text-magenta hover:underline disabled:opacity-50"
+                        onClick={() => void confirmDelete(d.id, d.name)}
+                        disabled={deleting}
+                      >
+                        {deleting ? 'Deleting…' : 'Delete'}
+                      </button>
+                      <button
+                        ref={cancelRef}
+                        className="rounded px-2 py-1 text-xs text-dim hover:text-ink"
+                        onClick={cancelDelete}
+                        disabled={deleting}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </li>
+                ) : (
+                  <li key={d.id} className="group flex items-center gap-2">
+                    <button
+                      onClick={() => studio.selectDataset(d.id)}
+                      className={`flex-1 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                        d.id === studio.activeDatasetId ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
+                      }`}
+                      title={`${d.rowCount} rows · ${d.columns.length} columns`}
+                    >
+                      {d.name}
+                      <span className="ml-2 text-xs text-dim">{d.rowCount}r</span>
+                    </button>
+                    <button
+                      ref={(el) => {
+                        if (el) deleteButtons.current.set(d.id, el);
+                        else deleteButtons.current.delete(d.id);
+                      }}
+                      aria-label={`Delete ${d.name}`}
+                      onClick={() => setConfirmingId(d.id)}
+                      className="rounded p-1 text-dim opacity-0 hover:text-magenta focus-visible:opacity-100 group-hover:opacity-100"
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ),
+              )}
               {!studio.datasets.length && (
                 <li className="px-1 py-2 text-xs leading-relaxed text-dim">
                   No data yet. Upload any CSV, JSON array, or plain text. AuroraSense detects the columns and
