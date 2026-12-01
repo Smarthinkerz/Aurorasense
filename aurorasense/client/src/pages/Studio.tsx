@@ -1,4 +1,4 @@
-import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { io, type Socket } from 'socket.io-client';
 import { api, tokenStore, ApiError } from '../lib/api';
@@ -174,6 +174,31 @@ export default function Studio() {
     }
   }, []);
 
+  /** Keyboard and button access to the points: select, play and announce the next one. */
+  const stepPoint = useCallback(
+    (dir: 1 | -1) => {
+      const pts = studio.mapping?.points;
+      if (!pts?.length) return;
+      const idx = pts.findIndex((p) => p.id === studio.selectedPoint);
+      const next = idx === -1 ? (dir === 1 ? 0 : pts.length - 1) : (idx + dir + pts.length) % pts.length;
+      const p = pts[next];
+      studio.setSelectedPoint(p.id);
+      setNotice(`Point ${next + 1} of ${pts.length}: ${p.label}, note ${p.note}`);
+      void playPoint(p);
+    },
+    [studio, playPoint],
+  );
+
+  const onSceneKey = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      stepPoint(1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      stepPoint(-1);
+    }
+  };
+
   const selected = useMemo(
     () => studio.mapping?.points.find((p) => p.id === studio.selectedPoint) ?? null,
     [studio.mapping, studio.selectedPoint],
@@ -337,11 +362,19 @@ export default function Studio() {
         {/* Canvas */}
         <main className="relative min-w-0 flex-1">
           {studio.mapping ? (
-            <SceneRoot
-              mapping={studio.mapping}
-              onPointClick={(p) => void playPoint(p)}
-              onCanvasReady={(c) => (canvasRef.current = c)}
-            />
+            <div
+              className="h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-aurora"
+              tabIndex={0}
+              role="group"
+              aria-label="Data world. Use the arrow keys to step through points and hear each note."
+              onKeyDown={onSceneKey}
+            >
+              <SceneRoot
+                mapping={studio.mapping}
+                onPointClick={(p) => void playPoint(p)}
+                onCanvasReady={(c) => (canvasRef.current = c)}
+              />
+            </div>
           ) : (
             <div className="grid h-full place-items-center px-8 text-center">
               <div>
@@ -349,7 +382,7 @@ export default function Studio() {
                   {studio.datasets.length ? 'Pick a dataset and an environment, then generate.' : 'Upload a file to begin.'}
                 </p>
                 <p className="mx-auto mt-3 max-w-md text-sm text-dim">
-                  Click any point in the world to hear its note. Height and pitch follow your primary metric;
+                  Click any point in the world, or use the arrow keys, to hear its note. Height and pitch follow your primary metric;
                   color follows your categories.
                 </p>
               </div>
@@ -394,6 +427,22 @@ export default function Studio() {
           title={user?.tier === 'free' ? 'Live streams are a Pro feature' : 'Simulated live feed from this dataset'}
         >
           {liveOn ? '◉ Live on' : '○ Go live'}
+        </button>
+        <button
+          className="btn-ghost !py-1.5"
+          disabled={!studio.mapping?.points.length}
+          onClick={() => stepPoint(-1)}
+          aria-label="Previous point"
+        >
+          ◀ Point
+        </button>
+        <button
+          className="btn-ghost !py-1.5"
+          disabled={!studio.mapping?.points.length}
+          onClick={() => stepPoint(1)}
+          aria-label="Next point"
+        >
+          Point ▶
         </button>
         <span className="mx-2 h-5 w-px bg-line" />
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={exportPng}>
