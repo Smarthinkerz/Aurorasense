@@ -25,6 +25,25 @@ export interface ParsedDataset {
 
 const MAX_CATEGORIES = 24;
 
+/**
+ * Decides whether a column writes decimals with a comma ("1,5" or "1.234,5"), as
+ * semicolon and spreadsheet exports in many locales do. A comma followed by exactly
+ * three digits is ambiguous, so the column needs at least one value with some other
+ * digit count after the comma, and any dots must be thousands groups.
+ */
+export function usesDecimalComma(values: string[]): boolean {
+  let sawDecimal = false;
+  for (const v of values) {
+    if (/^-?\d+,(\d{1,2}|\d{4,})$/.test(v) || /^-?\d{1,3}(\.\d{3})+,\d+$/.test(v)) sawDecimal = true;
+    else if (v.includes('.') && !/^-?\d{1,3}(\.\d{3})+$/.test(v)) return false;
+  }
+  return sawDecimal;
+}
+
+function toNumber(v: string, decimalComma: boolean): number {
+  return decimalComma ? Number(v.replace(/\./g, '').replace(',', '.')) : Number(v.replace(/,/g, ''));
+}
+
 function isDateLike(v: string): boolean {
   if (!/[-/:]/.test(v)) return false;
   const t = Date.parse(v);
@@ -92,11 +111,14 @@ export function parseText(text: string, maxRows: number): ParsedDataset {
 export function analyze(records: Record<string, string>[]): ParsedDataset {
   if (!records.length) throw new Error('The file contains no data rows.');
   const names = Object.keys(records[0]);
+  const decimalCommaColumns = new Set<string>();
   const columns: ColumnStats[] = names.map((name) => {
     const raw = records.map((r) => (r[name] ?? '').toString().trim());
     const nonEmpty = raw.filter((v) => v !== '');
     const nullCount = raw.length - nonEmpty.length;
-    const nums = nonEmpty.map((v) => Number(v.replace(/,/g, ''))).filter((n) => Number.isFinite(n));
+    const decimalComma = usesDecimalComma(nonEmpty);
+    if (decimalComma) decimalCommaColumns.add(name);
+    const nums = nonEmpty.map((v) => toNumber(v, decimalComma)).filter((n) => Number.isFinite(n));
     const numericRatio = nonEmpty.length ? nums.length / nonEmpty.length : 0;
 
     if (nonEmpty.length && numericRatio > 0.85) {
@@ -143,7 +165,7 @@ export function analyze(records: Record<string, string>[]): ParsedDataset {
       const v = (r[col.name] ?? '').toString().trim();
       if (v === '') out[col.name] = null;
       else if (col.kind === 'numeric') {
-        const n = Number(v.replace(/,/g, ''));
+        const n = toNumber(v, decimalCommaColumns.has(col.name));
         out[col.name] = Number.isFinite(n) ? n : null;
       } else out[col.name] = v;
     }
