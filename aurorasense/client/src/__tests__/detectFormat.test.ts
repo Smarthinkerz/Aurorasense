@@ -16,6 +16,12 @@ describe('detectFormat', () => {
     expect(detectFormat('a,b\r\n1,2\r\n\r\n3,4\r\n')).toBe('csv');
   });
 
+  it('recognizes tab, semicolon and pipe separated rows', () => {
+    expect(detectFormat('month\trevenue\nJan\t120\nFeb\t95')).toBe('csv');
+    expect(detectFormat('month;revenue\nJan;120\nFeb;95')).toBe('csv');
+    expect(detectFormat('month|revenue\nJan|120\nFeb|95')).toBe('csv');
+  });
+
   it('treats prose, single lines, ragged rows and empty input as text', () => {
     expect(detectFormat('Sales rose in March, then fell.')).toBe('text');
     expect(detectFormat('a,b,c')).toBe('text');
