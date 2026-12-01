@@ -6,7 +6,7 @@ interface AuthState {
   user: User | null;
   hasProfile: boolean;
   ready: boolean;
-  setSession: (token: string, user: User) => void;
+  setSession: (token: string, user: User, hasProfile?: boolean) => void;
   setProfileDone: () => void;
   loadSession: () => Promise<void>;
   logout: () => void;
@@ -16,9 +16,9 @@ export const useAuth = create<AuthState>((set) => ({
   user: null,
   hasProfile: false,
   ready: false,
-  setSession: (token, user) => {
+  setSession: (token, user, hasProfile = false) => {
     tokenStore.set(token);
-    set({ user });
+    set({ user, hasProfile });
   },
   setProfileDone: () => set({ hasProfile: true }),
   loadSession: async () => {
