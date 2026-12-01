@@ -8,5 +8,13 @@ export default defineConfig({
       JWT_SECRET: 'test-secret-0123456789abcdef',
       NODE_ENV: 'test',
     },
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/__tests__/**', 'src/index.ts'],
+      reporter: ['text-summary', 'json-summary'],
+      // Floors sit a few points under the 2026-12-01 baseline; raise them as tests grow.
+      thresholds: { statements: 85, branches: 63, functions: 88, lines: 86 },
+    },
   },
 });
