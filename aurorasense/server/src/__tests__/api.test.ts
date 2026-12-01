@@ -37,6 +37,7 @@ describe('auth', () => {
 
     const login = await request(app).post('/api/auth/login').send({ email: 'auth@test.io', password: 'password123' });
     expect(login.status).toBe(200);
+    expect(login.body.hasProfile).toBe(false);
 
     const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     expect(me.status).toBe(200);
@@ -128,6 +129,9 @@ describe('cognitive profile + synesthetic mapping', () => {
       .send({ answers: [3, 0, 1, 3, 0, 1, 3, 0, 1, 3, 0, 1, 0, 2, 2] });
     expect(quiz.status).toBe(200);
     expect(quiz.body.profile.learningStyle).toBe('visual');
+
+    const login = await request(app).post('/api/auth/login').send({ email: 'map@test.io', password: 'password123' });
+    expect(login.body.hasProfile).toBe(true);
 
     const up = await request(app)
       .post('/api/datasets')

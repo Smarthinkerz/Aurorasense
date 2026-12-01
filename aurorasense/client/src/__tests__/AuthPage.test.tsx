@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import AuthPage from '../pages/AuthPage';
+import { useAuth } from '../store';
 
 // Every request is answered here; nothing leaves the process.
 const fetchMock = vi.fn();
@@ -74,5 +75,25 @@ describe('AuthPage accessibility', () => {
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'rightpass1' } });
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
     await waitFor(() => expect(screen.getByText('Studio page')).toBeTruthy());
+  });
+
+  it('records whether the account already took the quiz', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          token: 't',
+          user: { id: 'u1', email: 'a@example.com', name: null, tier: 'free' },
+          hasProfile: true,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    useAuth.setState({ hasProfile: false });
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'rightpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    await waitFor(() => expect(screen.getByText('Studio page')).toBeTruthy());
+    expect(useAuth.getState().hasProfile).toBe(true);
   });
 });

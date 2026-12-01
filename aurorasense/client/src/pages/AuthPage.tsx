@@ -24,7 +24,7 @@ export default function AuthPage() {
         mode === 'register'
           ? await api.post('/auth/register', { email, password, name: name || undefined })
           : await api.post('/auth/login', { email, password });
-      setSession(res.token, res.user);
+      setSession(res.token, res.user, res.hasProfile === true);
       navigate(mode === 'register' ? '/onboarding' : (location.state?.from ?? '/studio'), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');

@@ -296,4 +296,19 @@ describe('Studio', () => {
     expect(cosmic.getAttribute('aria-pressed')).toBe('false');
     expect((cosmic as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('invites users who skipped the quiz to take it, and lets others retune', async () => {
+    route(baseHandlers);
+    useAuth.setState({ hasProfile: false });
+    renderStudio();
+    const take = await screen.findByRole('link', { name: 'Take the quiz' });
+    expect(take.getAttribute('href')).toBe('/onboarding');
+    expect(screen.queryByRole('link', { name: 'Retune profile' })).toBeNull();
+    cleanup();
+
+    useAuth.setState({ hasProfile: true });
+    renderStudio();
+    expect(await screen.findByRole('link', { name: 'Retune profile' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Take the quiz' })).toBeNull();
+  });
 });

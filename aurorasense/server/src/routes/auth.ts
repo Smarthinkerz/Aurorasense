@@ -37,7 +37,9 @@ authRouter.post('/login', async (req, res) => {
   if (!user || !(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
     return res.status(401).json({ error: 'Email or password is incorrect.' });
   }
-  res.json({ token: signToken(user), user: publicUser(user) });
+  // Tells the client whether the cognitive quiz was taken, so the Studio can offer it.
+  const hasProfile = !!profiles.findByUserId(user.id);
+  res.json({ token: signToken(user), user: publicUser(user), hasProfile });
 });
 
 authRouter.get('/me', requireAuth, (req, res) => {
