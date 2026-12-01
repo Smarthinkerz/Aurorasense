@@ -13,8 +13,8 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: ['src/**/__tests__/**', 'src/index.ts'],
       reporter: ['text-summary', 'json-summary'],
-      // Floors sit a few points under the 2026-12-01 baseline; raise them as tests grow.
-      thresholds: { statements: 85, branches: 63, functions: 88, lines: 86 },
+      // Floors sit a few points under the 2026-12-01 baseline (after the mapping tests); raise them as tests grow.
+      thresholds: { statements: 87, branches: 70, functions: 88, lines: 88 },
     },
   },
 });
