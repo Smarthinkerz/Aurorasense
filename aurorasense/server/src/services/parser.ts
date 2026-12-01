@@ -1,4 +1,5 @@
 import { parse } from 'csv-parse/sync';
+import { detectDelimiter } from './delimiter.js';
 
 export type Row = Record<string, string | number | null>;
 
@@ -33,6 +34,8 @@ function isDateLike(v: string): boolean {
 export function parseCsv(text: string, maxRows: number): ParsedDataset {
   const records: Record<string, string>[] = parse(text, {
     columns: true,
+    // Comma, tab (pasted from a spreadsheet), semicolon or pipe.
+    delimiter: detectDelimiter(text.slice(0, 64 * 1024)),
     skip_empty_lines: true,
     trim: true,
     relax_column_count: true,
