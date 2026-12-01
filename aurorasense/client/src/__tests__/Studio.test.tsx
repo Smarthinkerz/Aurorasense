@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { SynestheticMapping } from '../types';
 
@@ -214,5 +214,57 @@ describe('Studio', () => {
     expect((screen.getByRole('button', { name: 'Next point' }) as HTMLButtonElement).disabled).toBe(true);
     act(() => useStudio.setState({ mapping: { environment: 'datascape', points: [], narrative: '' } as unknown as SynestheticMapping }));
     expect((screen.getByRole('button', { name: 'Previous point' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('adds pasted data through the API with the detected format and an optional name', async () => {
+    let sent: unknown = null;
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': (init) => {
+        sent = JSON.parse(String(init?.body));
+        return json({ dataset: { ...dataset, id: 'd3', name: 'Q1', rowCount: 2 }, truncated: false });
+      },
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const toggle = screen.getByRole('button', { name: 'Or paste data' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    const form = screen.getByRole('form', { name: 'Paste data' });
+
+    // Empty input never reaches the server.
+    fireEvent.submit(form);
+    expect(screen.getByRole('status').textContent).toBe('Paste some data first.');
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'POST' && String(i?.body).includes('content'))).toBe(false);
+
+    fireEvent.change(within(form).getByLabelText('Data'), { target: { value: 'month,revenue\nJan,120\nFeb,95' } });
+    expect((within(form).getByLabelText('Format') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Detect (CSV)');
+    fireEvent.change(within(form).getByLabelText('Name (optional)'), { target: { value: '  Q1 ' } });
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('"Q1" parsed: 2 rows.'));
+    expect(sent).toEqual({ content: 'month,revenue\nJan,120\nFeb,95', sourceType: 'csv', name: 'Q1' });
+    expect(screen.queryByRole('form', { name: 'Paste data' })).toBeNull();
+    expect(useStudio.getState().activeDatasetId).toBe('d3');
+  });
+
+  it('keeps the paste panel open and shows the server error when parsing fails', async () => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () => json({ error: 'That content looks binary. Paste CSV, JSON or plain text.', code: 'BINARY' }, 422),
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    fireEvent.click(screen.getByRole('button', { name: 'Or paste data' }));
+    const form = screen.getByRole('form', { name: 'Paste data' });
+    fireEvent.change(within(form).getByLabelText('Format'), { target: { value: 'json' } });
+    fireEvent.change(within(form).getByLabelText('Data'), { target: { value: 'x' } });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('That content looks binary. Paste CSV, JSON or plain text.'),
+    );
+    expect(screen.getByRole('form', { name: 'Paste data' })).toBeTruthy();
+
+    fireEvent.keyDown(within(form).getByLabelText('Data'), { key: 'Escape' });
+    expect(screen.queryByRole('form', { name: 'Paste data' })).toBeNull();
   });
 });
