@@ -1,11 +1,14 @@
-import { ChangeEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { io, type Socket } from 'socket.io-client';
 import { api, tokenStore, ApiError } from '../lib/api';
 import { useAuth, useStudio } from '../store';
 import { SceneRoot } from '../three/SceneRoot';
 import { useSonification } from '../audio/useSonification';
-import type { EnvironmentId } from '../types';
+import { detectFormat, type PasteFormat } from '../lib/detectFormat';
+import type { DatasetSummary, EnvironmentId } from '../types';
+
+const FORMAT_LABEL: Record<PasteFormat, string> = { csv: 'CSV', json: 'JSON', text: 'plain text' };
 
 export default function Studio() {
   const { user, logout } = useAuth();
@@ -23,6 +26,19 @@ export default function Studio() {
   }, []);
 
   /* ------------------------------ Upload ------------------------------ */
+  const announceParsed = useCallback(
+    async (res: { dataset: DatasetSummary; truncated?: boolean }) => {
+      await studio.loadDatasets();
+      studio.selectDataset(res.dataset.id);
+      setNotice(
+        res.truncated
+          ? `"${res.dataset.name}" parsed: the first ${res.dataset.rowCount} rows were kept. Larger files are trimmed to this limit.`
+          : `"${res.dataset.name}" parsed: ${res.dataset.rowCount} rows.`,
+      );
+    },
+    [studio],
+  );
+
   const onFile = useCallback(
     async (e: ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -33,21 +49,56 @@ export default function Studio() {
       try {
         const form = new FormData();
         form.append('file', file);
-        const res = await api.upload('/datasets', form);
-        await studio.loadDatasets();
-        studio.selectDataset(res.dataset.id);
-        setNotice(
-          res.truncated
-            ? `"${res.dataset.name}" parsed: the first ${res.dataset.rowCount} rows were kept. Larger files are trimmed to this limit.`
-            : `"${res.dataset.name}" parsed: ${res.dataset.rowCount} rows.`,
-        );
+        await announceParsed(await api.upload('/datasets', form));
       } catch (err) {
         setNotice(err instanceof Error ? err.message : 'Upload failed.');
       } finally {
         setUploading(false);
       }
     },
-    [studio],
+    [announceParsed],
+  );
+
+  /* ------------------------------ Paste ------------------------------- */
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteName, setPasteName] = useState('');
+  const [pasteFormat, setPasteFormat] = useState<'auto' | PasteFormat>('auto');
+  const pasteToggleRef = useRef<HTMLButtonElement>(null);
+  const detectedFormat = detectFormat(pasteText);
+
+  const closePaste = useCallback(() => {
+    setPasteOpen(false);
+    requestAnimationFrame(() => pasteToggleRef.current?.focus());
+  }, []);
+
+  const onPasteSubmit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (!pasteText.trim()) {
+        setNotice('Paste some data first.');
+        return;
+      }
+      setUploading(true);
+      setNotice(null);
+      try {
+        const res = await api.post('/datasets', {
+          content: pasteText,
+          sourceType: pasteFormat === 'auto' ? detectedFormat : pasteFormat,
+          ...(pasteName.trim() ? { name: pasteName.trim() } : {}),
+        });
+        await announceParsed(res);
+        setPasteText('');
+        setPasteName('');
+        setPasteFormat('auto');
+        closePaste();
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Upload failed.');
+      } finally {
+        setUploading(false);
+      }
+    },
+    [announceParsed, closePaste, detectedFormat, pasteFormat, pasteName, pasteText],
   );
 
   /* ------------------------------ Delete ------------------------------- */
@@ -249,6 +300,65 @@ export default function Studio() {
             >
               {uploading ? 'Parsing…' : 'Upload CSV · JSON · text'}
             </button>
+            <button
+              ref={pasteToggleRef}
+              className="mt-2 w-full text-xs text-dim hover:text-ink"
+              aria-expanded={pasteOpen}
+              aria-controls="paste-panel"
+              onClick={() => (pasteOpen ? closePaste() : setPasteOpen(true))}
+              disabled={uploading}
+            >
+              {pasteOpen ? 'Close paste panel' : 'Or paste data'}
+            </button>
+            {pasteOpen && (
+              <form
+                id="paste-panel"
+                aria-label="Paste data"
+                className="card mt-2 space-y-2 p-3 text-xs"
+                onSubmit={(e) => void onPasteSubmit(e)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') closePaste();
+                }}
+              >
+                <label className="block">
+                  <span className="mb-1 block text-dim">Data</span>
+                  <textarea
+                    autoFocus
+                    rows={6}
+                    value={pasteText}
+                    onChange={(e) => setPasteText(e.target.value)}
+                    placeholder={'month,revenue\nJan,120\nFeb,95'}
+                    className="w-full rounded-lg border border-line bg-panel-2 p-2 font-mono text-xs text-ink"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-dim">Format</span>
+                  <select
+                    value={pasteFormat}
+                    onChange={(e) => setPasteFormat(e.target.value as 'auto' | PasteFormat)}
+                    className="w-full rounded-lg border border-line bg-panel-2 p-2 text-ink"
+                  >
+                    <option value="auto">Detect ({FORMAT_LABEL[detectedFormat]})</option>
+                    <option value="csv">CSV</option>
+                    <option value="json">JSON</option>
+                    <option value="text">Plain text</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-dim">Name (optional)</span>
+                  <input
+                    value={pasteName}
+                    maxLength={120}
+                    onChange={(e) => setPasteName(e.target.value)}
+                    placeholder="Pasted data"
+                    className="w-full rounded-lg border border-line bg-panel-2 p-2 text-ink"
+                  />
+                </label>
+                <button type="submit" className="btn-primary w-full !py-1.5" disabled={uploading}>
+                  {uploading ? 'Parsing…' : 'Add pasted data'}
+                </button>
+              </form>
+            )}
             <ul className="mt-3 space-y-1">
               {studio.datasets.map((d) =>
                 confirmingId === d.id ? (

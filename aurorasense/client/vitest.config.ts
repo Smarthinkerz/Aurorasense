@@ -10,8 +10,8 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/__tests__/**', 'src/main.tsx', 'src/vite-env.d.ts'],
       reporter: ['text-summary', 'json-summary'],
-      // Floors sit a few points under the 2026-12-01 baseline (after the App and Landing tests); raise them as tests grow.
-      thresholds: { statements: 51, branches: 59, functions: 54, lines: 52 },
+      // Floors sit a few points under the 2026-12-01 baseline (after the paste panel tests); raise them as tests grow.
+      thresholds: { statements: 55, branches: 65, functions: 58, lines: 55 },
     },
   },
 });
