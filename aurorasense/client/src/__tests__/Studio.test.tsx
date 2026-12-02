@@ -139,6 +139,23 @@ describe('Studio', () => {
     await waitFor(() => expect(status.textContent).toContain('the first 50 rows were kept'));
   });
 
+  it.each([
+    [415, 'FILE_TYPE', 'That file type is not supported. Upload a .csv, .json, .txt or .md file.', 'chart.xlsx'],
+    [422, 'BINARY', 'That file looks binary. Export it as CSV or JSON and upload again.', 'data.csv'],
+  ])('shows the server message when a file upload is rejected (%i %s)', async (status, code, message, fileName) => {
+    route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code }, status) });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['\u0000\u0001'], fileName)] } });
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(message));
+    // The upload control is usable again and the file input is cleared for a retry.
+    expect(input.value).toBe('');
+    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+    expect(uploadButton.disabled).toBe(false);
+    expect(useStudio.getState().activeDatasetId).not.toBe('d2');
+  });
+
   it('keeps video capture for Pro and tells free users why', async () => {
     route(baseHandlers);
     const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
