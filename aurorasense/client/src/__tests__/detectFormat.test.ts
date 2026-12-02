@@ -22,6 +22,13 @@ describe('detectFormat', () => {
     expect(detectFormat('month|revenue\nJan|120\nFeb|95')).toBe('csv');
   });
 
+  it('skips an Excel style sep= first line', () => {
+    expect(detectFormat('sep=;\ncity;temp;wind\nMuscat;31,5;12\nOslo;-2,25;30')).toBe('csv');
+    expect(detectFormat('"sep=|"\r\na|b|c\r\n1|2|3')).toBe('csv');
+    // Only the first line is a hint; a later sep= line is data.
+    expect(detectFormat('a;b;c\n1;2;3\nsep=;')).toBe('text');
+  });
+
   it('treats prose, single lines, ragged rows and empty input as text', () => {
     expect(detectFormat('Sales rose in March, then fell.')).toBe('text');
     expect(detectFormat('a,b,c')).toBe('text');

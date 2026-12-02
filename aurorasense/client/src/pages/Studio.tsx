@@ -338,9 +338,14 @@ export default function Studio() {
                     value={pasteText}
                     onChange={(e) => setPasteText(e.target.value)}
                     placeholder={'month,revenue\nJan,120\nFeb,95'}
+                    aria-describedby="paste-hint"
                     className="w-full rounded-lg border border-line bg-panel-2 p-2 font-mono text-xs text-ink"
                   />
                 </label>
+                <p id="paste-hint" className="text-dim">
+                  Copy cells straight from Excel or Google Sheets, or paste CSV, JSON or plain text. Commas,
+                  semicolons, tabs and pipes all work as separators.
+                </p>
                 <label className="block">
                   <span className="mb-1 block text-dim">Format</span>
                   <select
