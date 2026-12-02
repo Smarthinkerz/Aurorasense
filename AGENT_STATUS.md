@@ -1,30 +1,25 @@
 # AuroraSense agent status
 
-## Current run
-- Started: 2026-12-02 11:28 (Muscat, UTC+4)
-- State: IN PROGRESS
-
 ## Last run
-- Started: 2026-12-02 05:28 (Muscat, UTC+4)
-- Finished: 2026-12-02 05:46 (Muscat, UTC+4)
+- Started: 2026-12-02 11:28 (Muscat, UTC+4)
+- Finished: 2026-12-02 11:42 (Muscat, UTC+4)
 - State: FINISHED
 
 ## Audited
-- npm ci, lint, type check (client and server builds), tests, build on main 35f952d: all green (87 server + 63 client tests).
-- npm audit: NEW, 4 high. Advisory GHSA-37g9-w4hg-h9qr (ws 8.0.0 to 8.22.2, memory exhaustion DoS through unbounded automatic pong replies). The server's socket.io stack (socket.io-adapter) and engine.io-client resolved ws 8.21.0.
-- Upload path (last run's step 1): files go through the same parseCsv as paste. Byte order mark, CRLF, semicolons and decimal commas in uploaded files all parse correctly. Found a bug: an export starting with an Excel style `sep=;` line was read with `sep=` as the header (columns "sep=" and "", numbers left as text).
-- Paste panel: the only guidance was a comma placeholder; nothing told people that copying cells from a spreadsheet works.
-- Process note: piping lint through `tail` hides its exit code; one literal byte order mark slipped into a regex and CI caught it. Check exit codes directly.
-- Deployment: still none. GitHub shows only the two failed Railway deployments from July 2026.
+- npm ci, lint, client and server builds (tsc), tests, npm audit on main 2af79e3: all green (95 server + 64 client tests), 0 vulnerabilities. There is no separate typecheck script; the builds run tsc.
+- Upload decoding (last run's next step 2): uploads were always decoded as UTF-8. Two real bugs:
+  - A Windows-1252 CSV from Excel on Windows stored "Zürich" with a replacement character.
+  - Excel's "Unicode Text" export (UTF-16 with a byte order mark) was rejected as "That file looks binary" because of its NUL bytes.
+- Server coverage (next step 1): GET /api/mappings/environments had no tests; parser text columns and two mapping fallbacks were uncovered.
+- Deployment: still none.
 
-## Merged to main this run (merge commits, CI green on each and on main 2af79e3)
-- #37 Security: npm override pins ws to ^8.23.1 everywhere. npm audit 4 high to 0. Realtime tests (socket.io-client to the real server) pass.
-- #38 Data fix: `stripSepHint` drops an Excel `sep=` first line and uses the delimiter it names. Route level tests for files uploaded through the file picker (BOM, CRLF, semicolons, decimal commas, sep= line, tab data in a .txt with CSV chosen). +8 tests, 4 of which fail without the fix.
-- #39 Paste panel hint under the box, linked with aria-describedby: "Copy cells straight from Excel or Google Sheets, or paste CSV, JSON or plain text. Commas, semicolons, tabs and pipes all work as separators." Client format detection skips a leading sep= line too. +1 test file case, Studio test asserts the hint.
-- main now: lint clean, 95 server + 64 client tests, coverage floors pass (server branches 77.4%), build passes, audit 0.
+## Merged to main this run (merge commits, CI green on each and on main c1b91c9)
+- #40 Encoding: new services/encoding.ts decodeUpload. UTF-16 LE/BE when a BOM is present, binary check otherwise, strict UTF-8 (BOM stripped), fallback to Windows-1252. 8 tests; the two route level cases fail on old main.
+- #41 Tests: environments endpoint (401, free plan shows only datascape and geometric, Pro and Enterprise show all), text column kind, categorical X past the 24 stored categories, empty numeric cells. Server branch coverage floor raised 73 to 76 (main 79%+).
+- main now: lint clean, 109 server + 64 client tests, coverage floors pass, build passes, audit 0.
 
 ## Verified
-- No working deployment to check. Final main 2af79e3 built and run locally in production mode (throwaway JWT_SECRET, temp SQLite), driven with headless Chromium: register, skip quiz, upload a `sep=;` semicolon CSV with decimal commas through the file picker: "parsed: 3 rows", columns city (categorical) and temp (numeric), values 31.5, -2.25, 18.75. Paste panel shows the new hint, aria-describedby set, a pasted sep= block is detected as CSV. No page errors. /api/health ok. Server stopped by PID; temp database deleted.
+- No working deployment to check. Main c1b91c9 built and run locally in production mode (throwaway JWT_SECRET, temp SQLite): /api/health ok; a Windows-1252 semicolon CSV upload stored Zürich and Málaga correctly with 8.5 and 19; a UTF-16 tab file with sourceType csv parsed; environments endpoint correct for a free user; /, /pricing, /login load in headless Chromium with no page errors. Server stopped by PID; temp database deleted.
 
 ## Open pull requests
 - None.
@@ -34,10 +29,10 @@
 - Enterprise tier ($299) shows no features beyond Pro because collaboration and API access are not built. Decide: build them, or change the tier.
 - Payments: the app uses Stripe (not Tap). Checkout, webhook and the "Payments are not configured yet. Set STRIPE_SECRET_KEY ..." message (developer wording shown to customers) left untouched per the payments rule. The checkout and webhook handlers in server/src/routes/rest.ts have no tests; writing them touches payments, so it waits for your go. Decide provider, wording, and whether the agent may add payment tests.
 - Repo root has a stray package-lock.json outside the aurorasense/ app folder; harmless, confirm it can be deleted.
-- Stale remote branches from merged PRs (agent/2026113*-*, agent/2026120*-*, 39 PRs' worth) could be deleted; confirm if you want them pruned.
+- Stale remote branches from merged PRs (agent/2026113*-*, agent/2026120*-*, 41 PRs' worth) could be deleted; confirm if you want them pruned.
 
 ## Next steps (in order)
-1. Server branch coverage: parser.ts JSON wrapper branches, synesthesia.ts remaining branches, rest.ts non payment routes.
-2. Encoding: Excel on Windows often saves CSV as Windows-1252, not UTF-8. Check how an uploaded file with accented names (for example "Zürich" in 1252 bytes) is stored; consider detecting invalid UTF-8 and decoding as 1252, with a test.
+1. Tabular .txt files: a tab separated .txt (including Excel "Unicode Text") defaults to the plain text parser unless the person picks CSV. Consider auto detecting consistent tab columns in .txt uploads and routing them to the CSV parser, with tests, and check the Studio file picker flow in the browser.
+2. Client side: confirm the Studio shows a clear message for the BINARY and FILE_TYPE errors (browser check), and add a client test if missing.
 3. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
 4. Chunk caching: split three.js and drei into a vendor chunk (low priority).
