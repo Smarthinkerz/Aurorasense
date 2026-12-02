@@ -1,5 +1,5 @@
 import { parse } from 'csv-parse/sync';
-import { detectDelimiter } from './delimiter.js';
+import { detectDelimiter, stripSepHint } from './delimiter.js';
 
 export type Row = Record<string, string | number | null>;
 
@@ -50,11 +50,13 @@ function isDateLike(v: string): boolean {
   return !Number.isNaN(t);
 }
 
-export function parseCsv(text: string, maxRows: number): ParsedDataset {
+export function parseCsv(input: string, maxRows: number): ParsedDataset {
+  // An Excel style `sep=;` first line names the delimiter; it is not the header.
+  const { text, delimiter: hinted } = stripSepHint(input);
   const records: Record<string, string>[] = parse(text, {
     columns: true,
     // Comma, tab (pasted from a spreadsheet), semicolon or pipe.
-    delimiter: detectDelimiter(text.slice(0, 64 * 1024)),
+    delimiter: hinted ?? detectDelimiter(text.slice(0, 64 * 1024)),
     skip_empty_lines: true,
     trim: true,
     relax_column_count: true,
