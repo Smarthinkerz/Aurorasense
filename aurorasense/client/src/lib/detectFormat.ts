@@ -20,7 +20,12 @@ export function detectFormat(raw: string): PasteFormat {
       // Falls through: brackets alone do not make it JSON.
     }
   }
-  const lines = text.split(/\r?\n/).filter((l) => l.trim()).slice(0, 20);
+  const lines = text
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    // An Excel style `sep=;` first line names the delimiter; the server drops it too.
+    .filter((l, i) => i > 0 || !/^"?sep=.?"?$/i.test(l.trim()))
+    .slice(0, 20);
   if (lines.length >= 2) {
     for (const d of DELIMITERS) {
       const counts = lines.map((l) => l.split(d).length);

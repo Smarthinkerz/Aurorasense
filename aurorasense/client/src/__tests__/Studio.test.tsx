@@ -231,6 +231,8 @@ describe('Studio', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
     const form = screen.getByRole('form', { name: 'Paste data' });
+    expect(within(form).getByLabelText('Data').getAttribute('aria-describedby')).toBe('paste-hint');
+    expect(form.querySelector('#paste-hint')?.textContent).toMatch(/Excel or Google Sheets/);
 
     // Empty input never reaches the server.
     fireEvent.submit(form);
