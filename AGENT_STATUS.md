@@ -2,23 +2,22 @@
 
 ## Last run
 - Started: 2026-12-02 17:28 (Muscat, UTC+4)
-- State: RUNNING
+- Finished: 2026-12-02 17:50 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, lint, client and server builds (tsc), tests, npm audit on main 2af79e3: all green (95 server + 64 client tests), 0 vulnerabilities. There is no separate typecheck script; the builds run tsc.
-- Upload decoding (last run's next step 2): uploads were always decoded as UTF-8. Two real bugs:
-  - A Windows-1252 CSV from Excel on Windows stored "Zürich" with a replacement character.
-  - Excel's "Unicode Text" export (UTF-16 with a byte order mark) was rejected as "That file looks binary" because of its NUL bytes.
-- Server coverage (next step 1): GET /api/mappings/environments had no tests; parser text columns and two mapping fallbacks were uncovered.
+- npm ci, lint, client and server builds (tsc), tests, coverage, npm audit on main c1b91c9: all green (109 server + 64 client tests), 0 vulnerabilities.
+- Tab separated .txt uploads (last run's next step 1): a spreadsheet "Text (Tab delimited)" or Excel "Unicode Text" export saved as .txt was parsed as prose into a word count. Confirmed bug.
+- Studio upload errors (next step 2): the Studio already shows the server message for FILE_TYPE and BINARY, but only the paste flow had a client test; the file picker flow had none.
 - Deployment: still none.
 
-## Merged to main this run (merge commits, CI green on each and on main c1b91c9)
-- #40 Encoding: new services/encoding.ts decodeUpload. UTF-16 LE/BE when a BOM is present, binary check otherwise, strict UTF-8 (BOM stripped), fallback to Windows-1252. 8 tests; the two route level cases fail on old main.
-- #41 Tests: environments endpoint (401, free plan shows only datascape and geometric, Pro and Enterprise show all), text column kind, categorical X past the 24 stored categories, empty numeric cells. Server branch coverage floor raised 73 to 76 (main 79%+).
-- main now: lint clean, 109 server + 64 client tests, coverage floors pass, build passes, audit 0.
+## Merged to main this run (merge commits, CI green on each branch)
+- #42 Tab delimited .txt: new looksTabSeparated in services/delimiter.ts (two or more lines, the same tab count on every sampled line, quotes respected). A .txt upload with no explicit sourceType that matches is parsed as CSV. Prose .txt, .md and explicit sourceType unchanged. 7 tests; the two table route cases fail on old main.
+- #43 Client tests: Studio file upload rejected with 415 FILE_TYPE and 422 BINARY shows the server message, clears the input, re-enables the upload button.
+- main now fe074d5: lint clean, 116 server + 66 client tests, coverage floors pass, build passes, audit 0.
 
 ## Verified
-- No working deployment to check. Main c1b91c9 built and run locally in production mode (throwaway JWT_SECRET, temp SQLite): /api/health ok; a Windows-1252 semicolon CSV upload stored Zürich and Málaga correctly with 8.5 and 19; a UTF-16 tab file with sourceType csv parsed; environments endpoint correct for a free user; /, /pricing, /login load in headless Chromium with no page errors. Server stopped by PID; temp database deleted.
+- No working deployment to check. Main fe074d5 built and run locally in production mode (throwaway JWT_SECRET, temp SQLite): /api/health ok; a tab separated weather.txt stored as csv with 2 rows (city categorical, temp numeric); a prose .txt still stored as text. Headless Chromium on /studio: picking weather.txt announced "weather" parsed: 2 rows; picking a binary file announced the binary message; no page errors. Server stopped by PID; temp database deleted.
 
 ## Open pull requests
 - None.
@@ -31,7 +30,8 @@
 - Stale remote branches from merged PRs (agent/2026113*-*, agent/2026120*-*, 41 PRs' worth) could be deleted; confirm if you want them pruned.
 
 ## Next steps (in order)
-1. Tabular .txt files: a tab separated .txt (including Excel "Unicode Text") defaults to the plain text parser unless the person picks CSV. Consider auto detecting consistent tab columns in .txt uploads and routing them to the CSV parser, with tests, and check the Studio file picker flow in the browser.
-2. Client side: confirm the Studio shows a clear message for the BINARY and FILE_TYPE errors (browser check), and add a client test if missing.
-3. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
-4. Chunk caching: split three.js and drei into a vendor chunk (low priority).
+1. Confirm CI on main fe074d5 finished green (it was running when this run ended); if red, fix first.
+2. Studio drag and drop: check whether the data sources panel accepts dropped files; if not, add a drop zone that reuses onFile, with a client test and a browser check.
+3. Paste flow: detectFormat in client/src/lib/detectFormat.ts could recognize tab separated pasted text the same way (check it already maps to csv; add a test if missing).
+4. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
+5. Chunk caching: split three.js and drei into a vendor chunk (low priority).
