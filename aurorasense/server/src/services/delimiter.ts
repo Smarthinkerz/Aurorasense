@@ -43,7 +43,7 @@ export function detectDelimiter(text: string): Delimiter {
 }
 
 /** Matches the Excel style first line `sep=;` (optionally quoted) that names the delimiter. */
-const SEP_HINT = /^﻿?\s*"?sep=(.)"?\s*(?:\r?\n|$)/i;
+const SEP_HINT = /^\uFEFF?\s*"?sep=(.)"?\s*(?:\r?\n|$)/i;
 
 /**
  * Some exporters write a `sep=;` line before the header so Excel knows the delimiter.
