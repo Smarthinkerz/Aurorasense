@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { datasets, events, UPLOAD_EVENT } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
+import { looksTabSeparated } from '../services/delimiter.js';
 import { decodeUpload } from '../services/encoding.js';
 import { parseCsv, parseJson, parseText } from '../services/parser.js';
 import { uploadLimitMessage, uploadsRemaining, tierSpec } from '../services/tiers.js';
@@ -81,8 +82,10 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
   let name = body.data.name;
 
   if (req.file) {
+    const extension = fileExtension(req.file.originalname);
+    const inferredType = !sourceType;
     if (!sourceType) {
-      sourceType = ACCEPTED_EXTENSIONS[fileExtension(req.file.originalname)];
+      sourceType = ACCEPTED_EXTENSIONS[extension];
       if (!sourceType) {
         return res.status(415).json({
           error: 'That file type is not supported. Upload a .csv, .json, .txt or .md file.',
@@ -98,6 +101,8 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       });
     }
     text = decoded;
+    // A spreadsheet "Text (Tab delimited)" export is a .txt file but holds a table.
+    if (inferredType && extension === 'txt' && looksTabSeparated(text)) sourceType = 'csv';
     name = name || datasetNameFromFile(req.file.originalname);
   } else if (body.data.content) {
     if (body.data.content.includes('\u0000')) {

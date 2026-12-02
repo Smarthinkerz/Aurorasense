@@ -57,3 +57,20 @@ export function stripSepHint(text: string): { text: string; delimiter?: Delimite
   const delimiter = (DELIMITERS as readonly string[]).includes(named) ? (named as Delimiter) : undefined;
   return { text: text.slice(match[0].length), delimiter };
 }
+
+/**
+ * True when text reads as a tab separated table rather than prose: at least a header and
+ * one data line in the sample, and every sampled line has the same number of tabs (at
+ * least one). Spreadsheet "Text (Tab delimited)" and "Unicode Text" exports are saved as
+ * .txt, and this lets them load as tables instead of word counts.
+ */
+export function looksTabSeparated(text: string): boolean {
+  const lines = stripSepHint(text.slice(0, 64 * 1024))
+    .text.replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    .slice(0, 10);
+  if (lines.length < 2) return false;
+  const counts = lines.map((l) => countOutsideQuotes(l, '\t'));
+  return counts[0] > 0 && counts.every((c) => c === counts[0]);
+}
