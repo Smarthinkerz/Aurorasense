@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { datasets, events, UPLOAD_EVENT } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
+import { decodeUpload } from '../services/encoding.js';
 import { parseCsv, parseJson, parseText } from '../services/parser.js';
 import { uploadLimitMessage, uploadsRemaining, tierSpec } from '../services/tiers.js';
 
@@ -89,14 +90,14 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
         });
       }
     }
-    // Binary files (spreadsheets, images, archives) contain NUL bytes; text data never does.
-    if (req.file.buffer.includes(0)) {
+    const decoded = decodeUpload(req.file.buffer);
+    if (decoded === null) {
       return res.status(422).json({
         error: 'That file looks binary. Export it as CSV or JSON and upload again.',
         code: 'BINARY',
       });
     }
-    text = req.file.buffer.toString('utf-8');
+    text = decoded;
     name = name || datasetNameFromFile(req.file.originalname);
   } else if (body.data.content) {
     if (body.data.content.includes('\u0000')) {
