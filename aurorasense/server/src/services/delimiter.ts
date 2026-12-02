@@ -41,3 +41,19 @@ export function detectDelimiter(text: string): Delimiter {
   }
   return best;
 }
+
+/** Matches the Excel style first line `sep=;` (optionally quoted) that names the delimiter. */
+const SEP_HINT = /^\uFEFF?\s*"?sep=(.)"?\s*(?:\r?\n|$)/i;
+
+/**
+ * Some exporters write a `sep=;` line before the header so Excel knows the delimiter.
+ * Returns the text without that line and the delimiter it names, when it is one we support.
+ * The hint line is dropped either way, since it is never part of the data.
+ */
+export function stripSepHint(text: string): { text: string; delimiter?: Delimiter } {
+  const match = SEP_HINT.exec(text);
+  if (!match) return { text };
+  const named = match[1];
+  const delimiter = (DELIMITERS as readonly string[]).includes(named) ? (named as Delimiter) : undefined;
+  return { text: text.slice(match[0].length), delimiter };
+}
