@@ -2,27 +2,25 @@
 
 ## Last run
 - Started: 2026-12-02 05:28 (Muscat, UTC+4)
-- Finished: (in progress)
-- State: RUNNING
+- Finished: 2026-12-02 05:46 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, lint, type check, build (client and server), tests with coverage, npm audit on main 3699e17: all green (67 server + 60 client tests, audit 0).
-- Paste feature: data copied from Excel or Google Sheets is tab separated. The paste panel classified it as plain text (word count) and the server split CSV on commas only, so semicolon CSV collapsed into one column.
-- Once other delimiters parse, numbers like "31,5" (decimal comma, common in semicolon exports) would have been stored as 315: the parser stripped every comma as a thousands separator.
-- The cognitive quiz is skippable, but `hasProfile` was never set on login or read anywhere, so people who skipped it had no hint their worlds use default tuning.
-- Studio Play and Live buttons: they change their visible label with state, which is an accepted accessible pattern; adding aria-pressed would double announce. Reviewed, no change.
-- Coverage gaps in realtime.ts (bad tokens, malformed payloads, failure path) and tiers.ts.
+- npm ci, lint, type check (client and server builds), tests, build on main 35f952d: all green (87 server + 63 client tests).
+- npm audit: NEW, 4 high. Advisory GHSA-37g9-w4hg-h9qr (ws 8.0.0 to 8.22.2, memory exhaustion DoS through unbounded automatic pong replies). The server's socket.io stack (socket.io-adapter) and engine.io-client resolved ws 8.21.0.
+- Upload path (last run's step 1): files go through the same parseCsv as paste. Byte order mark, CRLF, semicolons and decimal commas in uploaded files all parse correctly. Found a bug: an export starting with an Excel style `sep=;` line was read with `sep=` as the header (columns "sep=" and "", numbers left as text).
+- Paste panel: the only guidance was a comma placeholder; nothing told people that copying cells from a spreadsheet works.
+- Process note: piping lint through `tail` hides its exit code; one literal byte order mark slipped into a regex and CI caught it. Check exit codes directly.
 - Deployment: still none. GitHub shows only the two failed Railway deployments from July 2026.
 
-## Merged to main this run (merge commits, CI green on each and on main 35f952d)
-- #33 Feature fix: delimiter detection (comma, tab, semicolon, pipe; quotes ignored; steady column count wins) on the server, and the client paste detector recognizes the same. +9 tests.
-- #34 Feature: login returns `hasProfile`; the Studio header shows "Take the quiz" until the quiz is taken, then "Retune profile". +3 tests.
-- #35 Tests: realtime validation (malformed token, six bad join payloads, bad leave payloads, stream start failure) and tier rules. Server branch coverage 74% to 76%; floors 90/73/90/91.
-- #36 Data correctness: per column decimal comma detection ("31,5" = 31.5, "1.204,5" = 1204.5); "12,000" still reads as twelve thousand. +5 tests.
-- main now: lint and type check clean, 87 server + 63 client tests, coverage floors pass, build passes, audit 0.
+## Merged to main this run (merge commits, CI green on each and on main 2af79e3)
+- #37 Security: npm override pins ws to ^8.23.1 everywhere. npm audit 4 high to 0. Realtime tests (socket.io-client to the real server) pass.
+- #38 Data fix: `stripSepHint` drops an Excel `sep=` first line and uses the delimiter it names. Route level tests for files uploaded through the file picker (BOM, CRLF, semicolons, decimal commas, sep= line, tab data in a .txt with CSV chosen). +8 tests, 4 of which fail without the fix.
+- #39 Paste panel hint under the box, linked with aria-describedby: "Copy cells straight from Excel or Google Sheets, or paste CSV, JSON or plain text. Commas, semicolons, tabs and pipes all work as separators." Client format detection skips a leading sep= line too. +1 test file case, Studio test asserts the hint.
+- main now: lint clean, 95 server + 64 client tests, coverage floors pass (server branches 77.4%), build passes, audit 0.
 
 ## Verified
-- No working deployment to check. Final main built and run locally in production mode (throwaway JWT_SECRET, temp SQLite), driven with headless Chromium: register, skip quiz, Studio shows "Take the quiz"; paste tab separated data with decimal commas, format detected as CSV, "parsed: 3 rows", stored values 31.5, -2.25, 1204.5; sign out and in, link still offered; take the 15 question quiz, back in Studio with "Retune profile"; no page errors; /api/health ok. Server stopped by PID.
+- No working deployment to check. Final main 2af79e3 built and run locally in production mode (throwaway JWT_SECRET, temp SQLite), driven with headless Chromium: register, skip quiz, upload a `sep=;` semicolon CSV with decimal commas through the file picker: "parsed: 3 rows", columns city (categorical) and temp (numeric), values 31.5, -2.25, 18.75. Paste panel shows the new hint, aria-describedby set, a pasted sep= block is detected as CSV. No page errors. /api/health ok. Server stopped by PID; temp database deleted.
 
 ## Open pull requests
 - None.
@@ -32,11 +30,10 @@
 - Enterprise tier ($299) shows no features beyond Pro because collaboration and API access are not built. Decide: build them, or change the tier.
 - Payments: the app uses Stripe (not Tap). Checkout, webhook and the "Payments are not configured yet. Set STRIPE_SECRET_KEY ..." message (developer wording shown to customers) left untouched per the payments rule. The checkout and webhook handlers in server/src/routes/rest.ts have no tests; writing them touches payments, so it waits for your go. Decide provider, wording, and whether the agent may add payment tests.
 - Repo root has a stray package-lock.json outside the aurorasense/ app folder; harmless, confirm it can be deleted.
-- Stale remote branches from merged PRs (agent/2026113*-*, agent/20261201-*, 36 PRs' worth) could be deleted; confirm if you want them pruned.
+- Stale remote branches from merged PRs (agent/2026113*-*, agent/2026120*-*, 39 PRs' worth) could be deleted; confirm if you want them pruned.
 
 ## Next steps (in order)
-1. Upload path: check that a semicolon .csv file uploaded through the file picker (not paste) gets the same delimiter and decimal comma handling end to end, and add a route level test.
-2. Paste panel placeholder and help text mention only commas; consider a short hint that spreadsheet copies work too (customer copy: American English, no dash characters).
-3. Server branch coverage: parser.ts JSON wrapper branches, synesthesia.ts remaining branches, rest.ts non payment routes.
-4. parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
-5. Chunk caching: split three.js and drei into a vendor chunk (low priority).
+1. Server branch coverage: parser.ts JSON wrapper branches, synesthesia.ts remaining branches, rest.ts non payment routes.
+2. Encoding: Excel on Windows often saves CSV as Windows-1252, not UTF-8. Check how an uploaded file with accented names (for example "Zürich" in 1252 bytes) is stored; consider detecting invalid UTF-8 and decoding as 1252, with a test.
+3. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
+4. Chunk caching: split three.js and drei into a vendor chunk (low priority).
