@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { io, type Socket } from 'socket.io-client';
 import { api, tokenStore, ApiError } from '../lib/api';
@@ -39,11 +39,8 @@ export default function Studio() {
     [studio],
   );
 
-  const onFile = useCallback(
-    async (e: ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
+  const uploadFile = useCallback(
+    async (file: File) => {
       setUploading(true);
       setNotice(null);
       try {
@@ -57,6 +54,61 @@ export default function Studio() {
       }
     },
     [announceParsed],
+  );
+
+  const onFile = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      await uploadFile(file);
+    },
+    [uploadFile],
+  );
+
+  /* ---------------------------- Drag and drop ---------------------------- */
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepth = useRef(0);
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+  const onDragEnter = useCallback((e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragActive(true);
+  }, []);
+
+  const onDragOver = useCallback(
+    (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = uploading ? 'none' : 'copy';
+    },
+    [uploading],
+  );
+
+  const onDragLeave = useCallback((e: DragEvent) => {
+    if (!hasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragActive(false);
+  }, []);
+
+  const onDrop = useCallback(
+    (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragActive(false);
+      if (uploading) return;
+      const files = e.dataTransfer?.files;
+      if (!files || files.length === 0) return;
+      if (files.length > 1) {
+        setNotice('Drop one file at a time.');
+        return;
+      }
+      void uploadFile(files[0]);
+    },
+    [uploadFile, uploading],
   );
 
   /* ------------------------------ Paste ------------------------------- */
@@ -294,7 +346,16 @@ export default function Studio() {
       <div className="flex min-h-0 flex-1">
         {/* Sidebar */}
         <aside className="flex w-72 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line p-4">
-          <section>
+          <section
+            data-testid="data-drop-zone"
+            onDragEnter={onDragEnter}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+            className={`-m-2 rounded-xl p-2 transition-colors ${
+              dragActive ? 'bg-panel-2 outline-dashed outline-2 outline-aurora' : ''
+            }`}
+          >
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-xs uppercase tracking-widest text-dim">Data sources</h2>
               {studio.uploadsRemaining !== null && (
@@ -310,6 +371,9 @@ export default function Studio() {
             >
               {uploading ? 'Parsing…' : 'Upload CSV · JSON · text'}
             </button>
+            <p className="mt-1 text-center text-xs text-dim" aria-live="polite">
+              {dragActive ? 'Release to upload' : 'or drop a file here'}
+            </p>
             <button
               ref={pasteToggleRef}
               className="mt-2 w-full text-xs text-dim hover:text-ink"
