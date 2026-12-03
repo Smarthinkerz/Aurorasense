@@ -63,8 +63,10 @@ docker run -p 4000:4000 -e JWT_SECRET=change-me -v aurorasense-data:/app/server/
 | Uploads | 3 / month | Unlimited | Unlimited |
 | Environments | DataScape, Geometric | All 5 | All 5 |
 | Realtime streams | — | ✓ | ✓ |
-| 4K / WebM export | — | ✓ | ✓ |
-| Collaboration & API access | — | — | ✓ |
+| Video capture (WebM) | — | ✓ | ✓ |
+| Collaboration & API access | — | — | Not built yet |
+
+PNG image export is available on every tier. 4K offline rendering, collaboration and API access are not implemented (see the honest notes below), so Enterprise currently unlocks the same features as Pro.
 
 Tier limits are enforced **server-side** (HTTP 402 with machine-readable `code`), and again at the socket layer for streams.
 
