@@ -63,7 +63,7 @@ docker run -p 4000:4000 -e JWT_SECRET=change-me -v aurorasense-data:/app/server/
 | Uploads | 3 / month | Unlimited | Unlimited |
 | Environments | DataScape, Geometric | All 5 | All 5 |
 | Realtime streams | — | ✓ | ✓ |
-| Video capture (WebM) | — | ✓ | ✓ |
+| Video capture (WebM, or MP4 in Safari) | — | ✓ | ✓ |
 | Collaboration & API access | — | — | Not built yet |
 
 PNG image export is available on every tier. 4K offline rendering, collaboration and API access are not implemented (see the honest notes below), so Enterprise currently unlocks the same features as Pro.
@@ -98,5 +98,5 @@ client/src/
 
 - **SQLite instead of PostgreSQL + Prisma.** The build environment blocks Prisma's engine downloads and native compilation, so persistence uses Node's built-in `node:sqlite` behind a small typed repository layer (`server/src/db.ts`). All access goes through that one interface, so swapping to Postgres means reimplementing ~15 repository functions with `pg` — no route or service changes. For a single-node SaaS launch, SQLite in WAL mode is genuinely production-viable; migrate when you need horizontal scaling.
 - **WebXR, TensorFlow.js, and multi-user collaboration are not implemented.** The spec lists them; shipping half-working versions would be worse than omitting them. Collaboration is modeled in the tier system (Enterprise flag) so the billing story is ready. The realtime layer streams a statistically-plausible simulator (random walk seeded by each column's mean/stddev); wiring a real feed means replacing one `setInterval` in `server/src/index.ts`.
-- **Export**: PNG snapshot on all tiers; WebM canvas recording is Pro-gated in the UI. 4K offline rendering would need a headless GPU pipeline and is not included.
+- **Export**: PNG snapshot on all tiers; Canvas video recording (WebM, or MP4 where the browser only records MP4, such as Safari) is Pro-gated in the UI and on the free tier the button is marked Pro only; browsers that cannot record get a clear message. 4K offline rendering would need a headless GPU pipeline and is not included.
 - **AI**: personalization is a deterministic, explainable engine (quiz → traits → mapping). OpenAI is an optional enrichment layer, not a dependency — no key, no degradation of core function.
