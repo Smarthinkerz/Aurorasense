@@ -34,12 +34,13 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-6">
+    <main className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-sm">
         <Link to="/" className="font-display mb-8 block text-center text-lg">
           aurora<span className="aurora-text">sense</span>
         </Link>
         <div className="card p-6">
+          <h1 className="sr-only">{mode === 'login' ? 'Sign in to AuroraSense' : 'Create your AuroraSense account'}</h1>
           <div className="mb-6 grid grid-cols-2 rounded-full border border-line p-1 text-sm" role="group" aria-label="Account mode">
             {(['login', 'register'] as const).map((m) => (
               <button
@@ -112,6 +113,6 @@ export default function AuthPage() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

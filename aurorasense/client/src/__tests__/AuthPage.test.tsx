@@ -97,3 +97,13 @@ describe('AuthPage accessibility', () => {
     expect(useAuth.getState().hasProfile).toBe(true);
   });
 });
+
+describe('AuthPage landmarks', () => {
+  it('has one main landmark and a level one heading that follows the mode', () => {
+    renderAt('/auth');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Sign in to AuroraSense');
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Create your AuroraSense account');
+  });
+});

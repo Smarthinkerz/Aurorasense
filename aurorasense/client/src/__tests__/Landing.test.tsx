@@ -63,6 +63,16 @@ describe('Landing', () => {
     expect(screen.queryByRole('heading', { name: 'Free' })).toBeNull();
   });
 
+  it('keeps the page content inside one main landmark with a labeled pricing region', () => {
+    fetchMock.mockResolvedValue(json({ tiers: [] }));
+    renderLanding();
+    const main = screen.getByRole('main');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(main.contains(screen.getByRole('heading', { level: 1 }))).toBe(true);
+    expect(screen.getByRole('region', { name: 'Pricing' })).toBeTruthy();
+    expect(main.contains(screen.getByRole('contentinfo'))).toBe(false);
+  });
+
   it('offers sign in and sign up to visitors', () => {
     fetchMock.mockResolvedValue(json({ tiers: [] }));
     renderLanding();
