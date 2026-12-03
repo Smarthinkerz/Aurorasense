@@ -311,6 +311,7 @@ export default function Studio() {
     <div className="flex h-screen flex-col">
       {/* Header */}
       <header className="flex items-center justify-between border-b border-line px-5 py-3">
+        <h1 className="sr-only">AuroraSense Studio</h1>
         <Link to="/" className="font-display text-sm">
           aurora<span className="aurora-text">sense</span>
           <span className="ml-3 text-xs text-dim">studio</span>

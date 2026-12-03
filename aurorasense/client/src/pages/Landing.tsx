@@ -60,76 +60,78 @@ export default function Landing() {
         </nav>
       </header>
 
-      {/* Hero — the aurora ribbon is a real sample dataset */}
-      <section className="relative mx-auto max-w-6xl px-6">
-        <div className="pointer-events-none absolute inset-x-0 top-8 -z-0 h-[420px] opacity-90">
-          <Suspense fallback={null}>
-            <HeroAurora />
-          </Suspense>
-        </div>
-        <div className="relative z-10 pt-24 pb-16 text-center">
-          <p className="mb-4 text-xs uppercase tracking-[0.3em] text-dim">synesthetic data intelligence</p>
-          <h1 className="font-display mx-auto max-w-3xl text-4xl leading-tight font-light sm:text-6xl">
-            Your data has a <span className="aurora-text">shape</span>, a color,
-            <br className="hidden sm:block" /> and a sound.
-          </h1>
-          <p className="mx-auto mt-6 max-w-xl text-dim">
-            AuroraSense converts spreadsheets, JSON, and text into navigable 3D worlds with personalized color
-            and music, so patterns surface before you ask for them. The ribbon above is shaped by a small sample
-            series. Yours is next.
-          </p>
-          <div className="mt-8 flex justify-center gap-3">
-            <Link to={user ? '/studio' : '/auth?mode=register'} className="btn-primary">
-              Turn a file into a world
-            </Link>
-            <a href="#senses" className="btn-ghost">
-              How it works
-            </a>
+      <main>
+        {/* Hero — the aurora ribbon is a real sample dataset */}
+        <section className="relative mx-auto max-w-6xl px-6">
+          <div className="pointer-events-none absolute inset-x-0 top-8 -z-0 h-[420px] opacity-90">
+            <Suspense fallback={null}>
+              <HeroAurora />
+            </Suspense>
           </div>
-        </div>
-      </section>
-
-      {/* Senses */}
-      <section id="senses" aria-labelledby="senses-heading" className="mx-auto max-w-6xl px-6 py-20">
-        <h2 id="senses-heading" className="sr-only">
-          How it works
-        </h2>
-        <div className="grid gap-5 sm:grid-cols-2">
-          {SENSES.map((s) => (
-            <article key={s.title} className="card p-6">
-              <h3 className="font-display text-base font-normal">{s.title}</h3>
-              <p className="mt-3 text-sm leading-relaxed text-dim">{s.body}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {/* Pricing */}
-      <section id="pricing" className="mx-auto max-w-6xl px-6 pb-24">
-        <h2 className="font-display mb-8 text-center text-2xl font-light">Pricing</h2>
-        <div className="grid gap-5 md:grid-cols-3">
-          {tiers.map((t) => (
-            <div key={t.name} className={`card p-6 ${t.name === 'pro' ? 'border-aurora/50' : ''}`}>
-              <div className="flex items-baseline justify-between">
-                <h3 className="font-display text-lg font-normal">{t.label}</h3>
-                <p className="text-xl">
-                  ${t.monthlyPriceUsd}
-                  <span className="text-sm text-dim">/mo</span>
-                </p>
-              </div>
-              <ul className="mt-4 space-y-2 text-sm text-dim">
-                <li>{t.uploadsPerMonth === null ? 'Unlimited uploads' : `${t.uploadsPerMonth} uploads / month`}</li>
-                <li>{t.environments === 'all' ? 'All five environments' : `${t.environments.length} environments`}</li>
-                <li>{t.realtime ? 'Live mode with a simulated real-time feed' : 'Static datasets'}</li>
-                <li>{t.export4k ? 'Image exports + video capture' : 'Image exports'}</li>
-              </ul>
-              <Link to={user ? '/studio' : '/auth?mode=register'} className={`mt-6 w-full ${t.name === 'pro' ? 'btn-primary' : 'btn-ghost'}`}>
-                {t.name === 'free' ? 'Start free' : `Get ${t.label}`}
+          <div className="relative z-10 pt-24 pb-16 text-center">
+            <p className="mb-4 text-xs uppercase tracking-[0.3em] text-dim">synesthetic data intelligence</p>
+            <h1 className="font-display mx-auto max-w-3xl text-4xl leading-tight font-light sm:text-6xl">
+              Your data has a <span className="aurora-text">shape</span>, a color,
+              <br className="hidden sm:block" /> and a sound.
+            </h1>
+            <p className="mx-auto mt-6 max-w-xl text-dim">
+              AuroraSense converts spreadsheets, JSON, and text into navigable 3D worlds with personalized color
+              and music, so patterns surface before you ask for them. The ribbon above is shaped by a small sample
+              series. Yours is next.
+            </p>
+            <div className="mt-8 flex justify-center gap-3">
+              <Link to={user ? '/studio' : '/auth?mode=register'} className="btn-primary">
+                Turn a file into a world
               </Link>
+              <a href="#senses" className="btn-ghost">
+                How it works
+              </a>
             </div>
-          ))}
-        </div>
-      </section>
+          </div>
+        </section>
+
+        {/* Senses */}
+        <section id="senses" aria-labelledby="senses-heading" className="mx-auto max-w-6xl px-6 py-20">
+          <h2 id="senses-heading" className="sr-only">
+            How it works
+          </h2>
+          <div className="grid gap-5 sm:grid-cols-2">
+            {SENSES.map((s) => (
+              <article key={s.title} className="card p-6">
+                <h3 className="font-display text-base font-normal">{s.title}</h3>
+                <p className="mt-3 text-sm leading-relaxed text-dim">{s.body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* Pricing */}
+        <section id="pricing" aria-labelledby="pricing-heading" className="mx-auto max-w-6xl px-6 pb-24">
+          <h2 id="pricing-heading" className="font-display mb-8 text-center text-2xl font-light">Pricing</h2>
+          <div className="grid gap-5 md:grid-cols-3">
+            {tiers.map((t) => (
+              <div key={t.name} className={`card p-6 ${t.name === 'pro' ? 'border-aurora/50' : ''}`}>
+                <div className="flex items-baseline justify-between">
+                  <h3 className="font-display text-lg font-normal">{t.label}</h3>
+                  <p className="text-xl">
+                    ${t.monthlyPriceUsd}
+                    <span className="text-sm text-dim">/mo</span>
+                  </p>
+                </div>
+                <ul className="mt-4 space-y-2 text-sm text-dim">
+                  <li>{t.uploadsPerMonth === null ? 'Unlimited uploads' : `${t.uploadsPerMonth} uploads / month`}</li>
+                  <li>{t.environments === 'all' ? 'All five environments' : `${t.environments.length} environments`}</li>
+                  <li>{t.realtime ? 'Live mode with a simulated real-time feed' : 'Static datasets'}</li>
+                  <li>{t.export4k ? 'Image exports + video capture' : 'Image exports'}</li>
+                </ul>
+                <Link to={user ? '/studio' : '/auth?mode=register'} className={`mt-6 w-full ${t.name === 'pro' ? 'btn-primary' : 'btn-ghost'}`}>
+                  {t.name === 'free' ? 'Start free' : `Get ${t.label}`}
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
 
       <footer className="border-t border-line py-8 text-center text-xs text-dim">
         AuroraSense · Built for people who think in more than one sense.

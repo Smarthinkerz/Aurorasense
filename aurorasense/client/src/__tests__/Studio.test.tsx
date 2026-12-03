@@ -75,6 +75,14 @@ function renderStudio() {
 }
 
 describe('Studio', () => {
+  it('names the page with a level one heading and has one main landmark', async () => {
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('AuroraSense Studio');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+  });
+
   it('lists datasets and lets keyboard users reach the delete button', async () => {
     route(baseHandlers);
     renderStudio();
