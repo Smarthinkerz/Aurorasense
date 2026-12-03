@@ -127,3 +127,52 @@ describe('pasted content', () => {
     expect(res.body.dataset.name).toBe('Pasted data');
   });
 });
+
+describe('empty uploads and invalid JSON', () => {
+  it('rejects empty and whitespace only files with a plain message and no upload used', async () => {
+    const token = await proUser();
+    for (const [content, filename] of [
+      ['', 'blank.csv'],
+      ['', 'blank.json'],
+      ['', 'blank.txt'],
+      [' \n\n\t ', 'spaces.csv'],
+      ['﻿', 'bom-only.csv'],
+    ]) {
+      const res = await sendFile(token, content, filename);
+      expect(res.status, filename).toBe(422);
+      expect(res.body.code, filename).toBe('EMPTY');
+      expect(res.body.error).toBe('That file is empty. Choose a file that has data in it.');
+    }
+    const list = await request(app).get('/api/datasets').set('Authorization', `Bearer ${token}`);
+    expect(list.body.datasets).toHaveLength(0);
+  });
+
+  it('asks for data when pasted content is blank', async () => {
+    const token = await proUser();
+    for (const content of ['', '   \n ']) {
+      const res = await request(app)
+        .post('/api/datasets')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ content });
+      expect(res.status).toBe(422);
+      expect(res.body).toEqual({ error: 'Paste some data first.', code: 'EMPTY' });
+    }
+  });
+
+  it('explains invalid JSON instead of showing the parser error', async () => {
+    const token = await proUser();
+    const res = await sendFile(token, '{name: "Muscat"}', 'cities.json');
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe(
+      "Couldn't read that data: That is not valid JSON. Check for missing quotes, commas or brackets.",
+    );
+    expect(res.body.error).not.toMatch(/position|Unexpected/);
+  });
+
+  it('accepts JSON that starts with a byte order mark', async () => {
+    const token = await proUser();
+    const res = await sendFile(token, '﻿[{"city":"Muscat","temp":31}]', 'bom.json');
+    expect(res.status).toBe(201);
+    expect(res.body.dataset.rowCount).toBe(1);
+  });
+});
