@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { SynestheticMapping } from '../types';
@@ -362,6 +362,40 @@ describe('Studio', () => {
     expect(stopTrack).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Record video' })).toBeTruthy();
     click.mockRestore();
+  });
+
+  it('stacks the controls above the world on phones and scrolls the new world into view', async () => {
+    const mapping = { environment: 'datascape', points: [{ id: 1, label: 'A', note: 'C4' }], narrative: 'x' };
+    route({ ...baseHandlers, 'POST /api/mappings/generate': () => json({ mapping }) });
+    const scroll = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    onTestFinished(() => {
+      HTMLElement.prototype.scrollIntoView = original;
+    });
+    let narrow = true;
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: narrow && q === '(max-width: 767px)' }));
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+
+    // One column on small screens, sidebar beside the world from the md breakpoint.
+    const main = screen.getByRole('main');
+    const columns = main.parentElement!.className.split(/\s+/);
+    expect(columns).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']));
+    expect(screen.getByRole('complementary').className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['w-full', 'md:w-72']),
+    );
+
+    act(() => useStudio.setState({ activeDatasetId: 'd1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate world' }));
+    await screen.findByTestId('scene');
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(scroll.mock.contexts[0]).toBe(main);
+
+    narrow = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Generate world' }));
+    await waitFor(() => expect(useStudio.getState().generating).toBe(false));
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 
   it('shows the upgrade button only on the free tier and starts checkout for Pro', async () => {
