@@ -2,24 +2,22 @@
 
 ## Last run
 - Started: 2026-12-03 11:27 (Muscat, UTC+4)
-- State: RUNNING
+- Finished: 2026-12-03 11:42 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, lint, client and server builds, tests, coverage, npm audit on main fe074d5: all green (116 server + 66 client tests), 0 vulnerabilities.
-- Studio drag and drop (last run's next step 1): the data sources panel ignored dropped files. Confirmed gap.
-- Paste detection of tab separated text (next step 2): detectFormat already maps it to CSV and a test covers it. No change needed.
-- README and copy: the README tier table claimed 4K export (Pro) and collaboration and API access (Enterprise), which the same README says are not built. Landing page copy was already accurate.
-- Vendor chunks (next step 4): three.js was bundled with the scene code, so any scene change forced a full three.js re-download.
-- Deployment: still none (latest GitHub deployments are from July 2026).
+- npm ci, lint, client and server builds, tests, npm audit on main 5780e88: all green (116 server + 71 client tests), 0 vulnerabilities.
+- Empty uploads (last run's next step 1): probed the API. Empty CSV said "The file contains no data rows."; empty or invalid JSON leaked the raw parser error ("Unexpected end of JSON input"); a dropped folder or empty file in Studio was sent to the server. Confirmed gaps.
+- Accessibility (next step 2): headless axe (wcag2a, wcag2aa, best-practice) on a local production build. Findings: / had no main landmark and content outside landmarks; /auth had no main landmark and no h1; /studio had no h1. No contrast or label violations.
+- Deployment: still none (latest GitHub deployment is from July 2026).
 
 ## Merged to main this run (merge commits, CI green on each branch and on main)
-- #44 Drag and drop upload: the data sources panel accepts a dropped file, shows "Release to upload" while dragging, reuses the picker's upload path; several files get "Drop one file at a time."; non file drags are ignored. 3 client tests, all fail on old main.
-- #45 README tier table matches what is built (video capture, collaboration and API access "Not built yet"). Docs only.
-- #46 Vendor chunks: vendor-react (highest priority), vendor-three, vendor-tone. Entry still never imports three.js or Tone.js. New vendorChunks.test.ts (fails on old main). A first non recursive attempt broke the scene at runtime and was caught in the browser before pushing.
-- main now 5780e88 (CI green): lint clean, 116 server + 68 client tests, coverage floors pass, build passes, audit 0.
+- #47 Empty uploads and invalid JSON: empty or whitespace only files return 422 EMPTY "That file is empty. Choose a file that has data in it."; blank paste returns "Paste some data first."; invalid JSON returns "That is not valid JSON. Check for missing quotes, commas or brackets."; Studio explains dropped folders and empty files without uploading. 4 server tests + 1 client test (fail on old main except the BOM JSON regression guard).
+- #48 Landmarks and headings: landing content in <main> with a labeled pricing region; sign in page is a <main> with a screen reader h1 that follows the mode; Studio has a screen reader h1 in its header. 3 client tests (fail on old main). Note: the branch's merge of main (a38db3a) is a default git merge message without the Co-Authored-By line; not rewritten because history is never force pushed.
+- main now c9101ed (CI green): lint clean, 120 server + 75 client tests, build passes, audit 0.
 
 ## Verified
-- No working deployment to check. Local production builds (throwaway JWT_SECRET, temp SQLite) in headless Chromium: dropping weather.csv on /studio announced "weather" parsed: 2 rows; after the chunk split the landing hero canvas renders, Studio "Generate world" renders the canvas, no page errors. Servers stopped by PID; temp databases deleted.
+- No working deployment to check. Local production build of the merged main (throwaway JWT_SECRET, temp SQLite) : empty CSV upload returns the new EMPTY message; axe reports 0 violations on /, /auth, /studio, and /studio with a generated world and the paste panel open; no page errors. Server stopped by PID; temp database, node_modules and build output deleted.
 
 ## Open pull requests
 - None.
@@ -32,7 +30,8 @@
 - Stale remote branches from merged PRs (agent/2026113*-* through agent/20261203-*, 44 PRs' worth) could be deleted; confirm if you want them pruned.
 
 ## Next steps (in order)
-1. Studio: a dropped folder or a zero byte file; check what the server says for an empty upload and that the message is friendly (add a test either way).
-2. Accessibility pass on the Studio sidebar with axe (headless) now that the drop zone exists; fix anything serious.
-3. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
-4. If Fathi picks hosting, verify the Dockerfile build end to end and add a smoke test script for the live URL.
+1. Keyboard focus order check in Studio with Playwright (Tab through header, sidebar, footer controls; confirm visible focus rings and that the paste panel close returns focus).
+2. Mobile width: Studio at 390px wide; the sidebar and footer controls likely overflow. Check and fix layout if broken.
+3. "Record video" is shown to Free users in Studio while the tier table lists video capture under paid tiers; confirm what Free users get when they press it and make the button honest (disabled with "Pro only", like environments) if it is gated.
+4. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
+5. If Fathi picks hosting, verify the Dockerfile build end to end and add a smoke test script for the live URL.
