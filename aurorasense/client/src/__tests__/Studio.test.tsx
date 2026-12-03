@@ -156,6 +156,69 @@ describe('Studio', () => {
     expect(useStudio.getState().activeDatasetId).not.toBe('d2');
   });
 
+  function dropData(files: File[], types = ['Files']) {
+    return { dataTransfer: { files, types, dropEffect: 'none' } };
+  }
+
+  it('uploads a file dropped on the data sources panel and highlights the zone while dragging', async () => {
+    let sent: FormData | undefined;
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': (init) => {
+        sent = init?.body as FormData;
+        return json({ dataset: { ...dataset, id: 'd2', name: 'weather', rowCount: 2 } });
+      },
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const zone = screen.getByTestId('data-drop-zone');
+    expect(zone.textContent).toContain('or drop a file here');
+
+    const file = new File(['city,temp\nMuscat,31\n'], 'weather.csv', { type: 'text/csv' });
+    fireEvent.dragEnter(zone, dropData([file]));
+    expect(zone.textContent).toContain('Release to upload');
+    fireEvent.dragOver(zone, dropData([file]));
+    fireEvent.drop(zone, dropData([file]));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('"weather" parsed: 2 rows.'));
+    expect((sent?.get('file') as File).name).toBe('weather.csv');
+    expect(zone.textContent).toContain('or drop a file here');
+    expect(useStudio.getState().activeDatasetId).toBe('d2');
+  });
+
+  it('asks for one file at a time and ignores drags that carry no files', async () => {
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const zone = screen.getByTestId('data-drop-zone');
+
+    fireEvent.dragEnter(zone, dropData([], ['text/plain']));
+    expect(zone.textContent).toContain('or drop a file here');
+    fireEvent.drop(zone, dropData([], ['text/plain']));
+
+    const a = new File(['a\n1\n'], 'a.csv');
+    const b = new File(['b\n2\n'], 'b.csv');
+    fireEvent.drop(zone, dropData([a, b]));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Drop one file at a time.'));
+    // Neither the file free drag nor the two file drop reached the upload endpoint.
+    const uploads = fetchMock.mock.calls.filter(
+      ([url, init]) => url === '/api/datasets' && (init as RequestInit | undefined)?.method === 'POST',
+    );
+    expect(uploads).toHaveLength(0);
+  });
+
+  it('shows the server message when a dropped file is rejected', async () => {
+    const message = 'That file type is not supported. Upload a .csv, .json, .txt or .md file.';
+    route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code: 'FILE_TYPE' }, 415) });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const zone = screen.getByTestId('data-drop-zone');
+    fireEvent.drop(zone, dropData([new File(['x'], 'chart.xlsx')]));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(message));
+    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+    expect(uploadButton.disabled).toBe(false);
+  });
+
   it('keeps video capture for Pro and tells free users why', async () => {
     route(baseHandlers);
     const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
