@@ -70,7 +70,12 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
 }
 
 export function parseJson(text: string, maxRows: number): ParsedDataset {
-  const value = JSON.parse(text);
+  let value: unknown;
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error('That is not valid JSON. Check for missing quotes, commas or brackets.');
+  }
   let arr: unknown[];
   if (Array.isArray(value)) arr = value;
   else if (value && typeof value === 'object') {

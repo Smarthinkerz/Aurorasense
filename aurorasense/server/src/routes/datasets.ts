@@ -100,10 +100,18 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
         code: 'BINARY',
       });
     }
+    if (decoded.trim() === '') {
+      return res.status(422).json({
+        error: 'That file is empty. Choose a file that has data in it.',
+        code: 'EMPTY',
+      });
+    }
     text = decoded;
     // A spreadsheet "Text (Tab delimited)" export is a .txt file but holds a table.
     if (inferredType && extension === 'txt' && looksTabSeparated(text)) sourceType = 'csv';
     name = name || datasetNameFromFile(req.file.originalname);
+  } else if (body.data.content !== undefined && body.data.content.trim() === '') {
+    return res.status(422).json({ error: 'Paste some data first.', code: 'EMPTY' });
   } else if (body.data.content) {
     if (body.data.content.includes('\u0000')) {
       return res.status(422).json({
