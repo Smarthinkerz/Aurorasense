@@ -215,6 +215,37 @@ describe('Studio', () => {
     expect(uploads).toHaveLength(0);
   });
 
+  it('explains dropped folders and empty files without uploading them', async () => {
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const zone = screen.getByTestId('data-drop-zone');
+
+    const folder = new File([''], 'exports');
+    fireEvent.drop(zone, {
+      dataTransfer: {
+        files: [folder],
+        types: ['Files'],
+        items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }],
+        dropEffect: 'none',
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        'Folders cannot be uploaded. Drop a single file from inside the folder.',
+      ),
+    );
+
+    fireEvent.drop(zone, dropData([new File([''], 'blank.csv')]));
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('"blank.csv" is empty. Choose a file that has data in it.'),
+    );
+    const uploads = fetchMock.mock.calls.filter(
+      ([url, init]) => url === '/api/datasets' && (init as RequestInit | undefined)?.method === 'POST',
+    );
+    expect(uploads).toHaveLength(0);
+  });
+
   it('shows the server message when a dropped file is rejected', async () => {
     const message = 'That file type is not supported. Upload a .csv, .json, .txt or .md file.';
     route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code: 'FILE_TYPE' }, 415) });

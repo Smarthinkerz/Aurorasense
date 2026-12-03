@@ -106,6 +106,16 @@ export default function Studio() {
         setNotice('Drop one file at a time.');
         return;
       }
+      // A dropped folder arrives as a File with no contents; say so instead of uploading it.
+      const entry = e.dataTransfer?.items?.[0]?.webkitGetAsEntry?.();
+      if (entry?.isDirectory) {
+        setNotice('Folders cannot be uploaded. Drop a single file from inside the folder.');
+        return;
+      }
+      if (files[0].size === 0) {
+        setNotice(`"${files[0].name}" is empty. Choose a file that has data in it.`);
+        return;
+      }
       void uploadFile(files[0]);
     },
     [uploadFile, uploading],
