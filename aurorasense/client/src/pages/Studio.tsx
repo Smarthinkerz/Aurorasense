@@ -6,6 +6,7 @@ import { useAuth, useStudio } from '../store';
 import { SceneRoot } from '../three/SceneRoot';
 import { useSonification } from '../audio/useSonification';
 import { detectFormat, type PasteFormat } from '../lib/detectFormat';
+import { pickRecordingFormat, RECORDING_UNSUPPORTED } from '../lib/recorder';
 import type { DatasetSummary, EnvironmentId } from '../types';
 
 const FORMAT_LABEL: Record<PasteFormat, string> = { csv: 'CSV', json: 'JSON', text: 'plain text' };
@@ -202,6 +203,7 @@ export default function Studio() {
   /* ------------------------- Live data (socket) ------------------------ */
   const activeDataset = studio.datasets.find((d) => d.id === studio.activeDatasetId);
   const [liveOn, setLiveOn] = useState(false);
+  const isFree = user?.tier === 'free';
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
@@ -254,24 +256,66 @@ export default function Studio() {
       recorderRef.current?.stop();
       return;
     }
-    const stream = canvas.captureStream(30);
-    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const format = pickRecordingFormat(undefined, canvas);
+    if (!format) {
+      setNotice(RECORDING_UNSUPPORTED);
+      return;
+    }
+    let stream: MediaStream;
+    let rec: MediaRecorder;
+    try {
+      stream = canvas.captureStream(30);
+      rec = new MediaRecorder(stream, { mimeType: format.mimeType });
+    } catch {
+      setNotice(RECORDING_UNSUPPORTED);
+      return;
+    }
     const chunks: Blob[] = [];
-    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
     rec.onstop = () => {
-      const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+      stream.getTracks().forEach((t) => t.stop());
+      recorderRef.current = null;
+      setRecording(false);
+      if (!chunks.length) {
+        setNotice('Nothing was recorded. Try recording for a little longer.');
+        return;
+      }
+      const url = URL.createObjectURL(new Blob(chunks, { type: format.mimeType.split(';')[0] }));
       const a = document.createElement('a');
-      a.download = `aurorasense-${studio.activeEnvironment}.webm`;
+      a.download = `aurorasense-${studio.activeEnvironment}.${format.extension}`;
       a.href = url;
       a.click();
-      URL.revokeObjectURL(url);
-      setRecording(false);
+      // Revoking right away can cancel the download in some browsers.
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setNotice('Video saved.');
       void api.post('/analytics/events', { type: 'export_video' });
     };
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      setNotice(RECORDING_UNSUPPORTED);
+      return;
+    }
     recorderRef.current = rec;
     setRecording(true);
+    setNotice('Recording. Press Stop recording to save the video.');
   }, [recording, user, studio.activeEnvironment]);
+
+  // Stop a recording that is still running when the Studio closes.
+  useEffect(
+    () => () => {
+      const rec = recorderRef.current;
+      if (rec) {
+        rec.onstop = null;
+        if (rec.state !== 'inactive') rec.stop();
+        rec.stream.getTracks().forEach((t) => t.stop());
+      }
+    },
+    [],
+  );
 
   /* ------------------------------ Upgrade ------------------------------ */
   const upgrade = useCallback(async (tier: 'pro' | 'enterprise') => {
@@ -627,11 +671,18 @@ export default function Studio() {
         <button
           className={`btn-ghost !py-1.5 ${liveOn ? 'border-aurora/70' : ''}`}
           disabled={!activeDataset}
-          onClick={() => setLiveOn((v) => !v)}
-          title={user?.tier === 'free' ? 'Live streams are a Pro feature' : 'Simulated live feed from this dataset'}
+          onClick={() => {
+            if (isFree) {
+              setNotice('Real-time streams are a Pro feature.');
+              return;
+            }
+            setLiveOn((v) => !v);
+          }}
+          title={isFree ? 'Available on Pro' : 'Simulated live feed from this dataset'}
         >
           <span aria-hidden="true">{liveOn ? '◉ ' : '○ '}</span>
           {liveOn ? 'Live on' : 'Go live'}
+          {isFree && <span className="ml-2 text-xs text-dim">Pro only</span>}
         </button>
         <button
           className="btn-ghost !py-1.5"
@@ -653,9 +704,15 @@ export default function Studio() {
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={exportPng}>
           Export image
         </button>
-        <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={toggleRecord}>
+        <button
+          className="btn-ghost !py-1.5"
+          disabled={!studio.mapping}
+          onClick={toggleRecord}
+          title={isFree ? 'Available on Pro' : undefined}
+        >
           <span aria-hidden="true">{recording ? '■ ' : '● '}</span>
           {recording ? 'Stop recording' : 'Record video'}
+          {isFree && <span className="ml-2 text-xs text-dim">Pro only</span>}
         </button>
         <div role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-right text-xs text-dim">
           {playing && cursor !== null && studio.mapping

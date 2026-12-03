@@ -258,15 +258,110 @@ describe('Studio', () => {
     expect(uploadButton.disabled).toBe(false);
   });
 
-  it('keeps video capture for Pro and tells free users why', async () => {
+  it('marks video capture and live streams as Pro only for free users and explains without recording', async () => {
     route(baseHandlers);
+    const recorder = vi.fn();
+    vi.stubGlobal('MediaRecorder', recorder);
+    const { io } = await import('socket.io-client');
+    vi.mocked(io).mockClear();
     const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
     renderStudio();
     await screen.findByRole('button', { name: 'Delete sales.csv' });
     act(() => useStudio.setState({ mapping }));
     await screen.findByTestId('scene');
-    fireEvent.click(screen.getByRole('button', { name: /Record video/ }));
+
+    const record = screen.getByRole('button', { name: 'Record video Pro only' });
+    expect(record.getAttribute('title')).toBe('Available on Pro');
+    fireEvent.click(record);
     expect(screen.getByRole('status').textContent).toBe('Video capture is a Pro feature. Image export is free.');
+    expect(recorder).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go live Pro only' }));
+    expect(screen.getByRole('status').textContent).toBe('Real-time streams are a Pro feature.');
+    expect(io).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Go live Pro only' })).toBeTruthy();
+  });
+
+  it('tells Pro users when the browser cannot record video', async () => {
+    route(baseHandlers);
+    useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'pro' } });
+    // A browser without WebM or MP4 recording, like older Safari.
+    vi.stubGlobal('MediaRecorder', Object.assign(vi.fn(), { isTypeSupported: () => false }));
+    const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    const canvas = (await screen.findByTestId('scene')) as HTMLCanvasElement;
+    canvas.captureStream = vi.fn() as unknown as HTMLCanvasElement['captureStream'];
+
+    fireEvent.click(screen.getByRole('button', { name: 'Record video' }));
+    expect(screen.getByRole('status').textContent).toBe(
+      'This browser cannot record video. Try Chrome, Edge or Firefox, or use Export image.',
+    );
+    expect(screen.getByRole('button', { name: 'Record video' })).toBeTruthy();
+    expect(canvas.captureStream).not.toHaveBeenCalled();
+  });
+
+  it('records the canvas for Pro users in a supported format and saves it when stopped', async () => {
+    route(baseHandlers);
+    useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'pro' } });
+    const stopTrack = vi.fn();
+    type FakeStream = { getTracks: () => { stop: () => void }[] };
+    const fakeStream: FakeStream = { getTracks: () => [{ stop: stopTrack }] };
+    let instance: {
+      mimeType: string;
+      state: string;
+      stream: FakeStream;
+      ondataavailable: ((e: { data: Blob }) => void) | null;
+      onstop: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    } | null = null;
+    class FakeRecorder {
+      static isTypeSupported = (t: string) => t === 'video/mp4';
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(
+        public stream: FakeStream,
+        opts: { mimeType: string },
+      ) {
+        instance = Object.assign(this, { mimeType: opts.mimeType });
+      }
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['frames'], { type: 'video/mp4' }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    const createUrl = vi.fn(() => 'blob:video');
+    vi.stubGlobal('URL', Object.assign(Object.create(URL), { createObjectURL: createUrl, revokeObjectURL: vi.fn() }));
+    const clicks: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push(this.download);
+    });
+
+    const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    const canvas = (await screen.findByTestId('scene')) as HTMLCanvasElement;
+    canvas.captureStream = vi.fn(() => fakeStream) as unknown as HTMLCanvasElement['captureStream'];
+
+    fireEvent.click(screen.getByRole('button', { name: 'Record video' }));
+    expect(instance!.mimeType).toBe('video/mp4');
+    expect(screen.getByRole('status').textContent).toBe('Recording. Press Stop recording to save the video.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Video saved.'));
+    expect(clicks).toEqual(['aurorasense-datascape.mp4']);
+    expect(stopTrack).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Record video' })).toBeTruthy();
+    click.mockRestore();
   });
 
   it('shows the upgrade button only on the free tier and starts checkout for Pro', async () => {
@@ -407,7 +502,7 @@ describe('Studio', () => {
     act(() => useStudio.setState({ mapping }));
     await screen.findByTestId('scene');
 
-    for (const name of ['Play the data', 'Go live', 'Previous point', 'Next point', 'Export image', 'Record video']) {
+    for (const name of ['Play the data', 'Go live Pro only', 'Previous point', 'Next point', 'Export image', 'Record video Pro only']) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
     const envs = screen.getByRole('group', { name: 'Environments' });
