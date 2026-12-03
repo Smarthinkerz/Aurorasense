@@ -1,9 +1,28 @@
-import { Suspense, useMemo, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { ENV_COMPONENTS } from './environments';
+import { framedPosition } from './framing';
+
+const CAMERA_BASE: [number, number, number] = [0, 14, 30];
+
+/** Pulls the camera back on portrait screens so the whole world stays in frame. */
+function FitCameraToScreen() {
+  const camera = useThree((s) => s.camera);
+  const controls = useThree((s) => s.controls) as { update?: () => void } | null;
+  const width = useThree((s) => s.size.width);
+  const height = useThree((s) => s.size.height);
+  const aspect = height > 0 ? width / height : 0;
+  useEffect(() => {
+    if (!aspect) return;
+    camera.position.set(...framedPosition(CAMERA_BASE, aspect));
+    camera.lookAt(0, 0, 0);
+    controls?.update?.();
+  }, [aspect, camera, controls]);
+  return null;
+}
 
 export function SceneRoot({
   mapping,
@@ -20,7 +39,7 @@ export function SceneRoot({
       key={mapping.environment + mapping.seed}
       dpr={[1, 2]}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
-      camera={{ position: [0, 14, 30], fov: 55 }}
+      camera={{ position: CAMERA_BASE, fov: 55 }}
       onCreated={({ gl }) => onCanvasReady?.(gl.domElement)}
     >
       <color attach="background" args={['#05070f']} />
@@ -31,6 +50,7 @@ export function SceneRoot({
         <Env mapping={mapping} onPointClick={onPointClick} />
       </Suspense>
       <OrbitControls makeDefault enableDamping dampingFactor={0.08} maxDistance={90} minDistance={4} />
+      <FitCameraToScreen />
     </Canvas>
   );
 }

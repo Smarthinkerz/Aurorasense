@@ -637,7 +637,7 @@ export default function Studio() {
                   {studio.datasets.length ? 'Pick a dataset and an environment, then generate.' : 'Upload a file to begin.'}
                 </p>
                 <p className="mx-auto mt-3 max-w-md text-sm text-dim">
-                  Click any point in the world, or use the arrow keys, to hear its note. Height and pitch follow your primary metric;
+                  Tap or click any point in the world, or use the arrow keys, to hear its note. Height and pitch follow your primary metric;
                   color follows your categories.
                 </p>
               </div>
