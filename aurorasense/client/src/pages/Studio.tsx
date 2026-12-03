@@ -361,16 +361,24 @@ export default function Studio() {
     [studio.mapping, studio.selectedPoint],
   );
 
+  // On narrow screens the world sits below the controls, so bring it into view once it is ready.
+  const mainRef = useRef<HTMLElement | null>(null);
+  const generateWorld = useCallback(async () => {
+    await studio.generate();
+    const narrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches;
+    if (narrow && useStudio.getState().mapping) mainRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [studio]);
+
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex min-h-screen flex-col md:h-screen">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-line px-5 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 md:px-5">
         <h1 className="sr-only">AuroraSense Studio</h1>
-        <Link to="/" className="font-display text-sm">
+        <Link to="/" className="whitespace-nowrap font-display text-sm">
           aurora<span className="aurora-text">sense</span>
           <span className="ml-3 text-xs text-dim">studio</span>
         </Link>
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 whitespace-nowrap text-sm">
           <span className="rounded-full border border-line px-3 py-1 text-xs uppercase tracking-wider text-dim">
             {user?.tier}
           </span>
@@ -398,9 +406,9 @@ export default function Studio() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Sidebar */}
-        <aside className="flex w-72 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line p-4">
+        <aside className="flex w-full shrink-0 flex-col gap-5 border-b border-line p-4 md:w-72 md:overflow-y-auto md:border-r md:border-b-0">
           <section
             data-testid="data-drop-zone"
             onDragEnter={onDragEnter}
@@ -585,7 +593,7 @@ export default function Studio() {
           <button
             className="btn-primary w-full"
             disabled={!studio.activeDatasetId || studio.generating}
-            onClick={() => void studio.generate()}
+            onClick={() => void generateWorld()}
           >
             {studio.generating ? 'Composing your world…' : 'Generate world'}
           </button>
@@ -607,10 +615,10 @@ export default function Studio() {
         </aside>
 
         {/* Canvas */}
-        <main className="relative min-w-0 flex-1">
+        <main ref={mainRef} className="relative min-h-[70vh] min-w-0 flex-1 md:min-h-0">
           {studio.mapping ? (
             <div
-              className="h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-aurora"
+              className="absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-aurora"
               tabIndex={0}
               role="group"
               aria-label="Data world. Use the arrow keys to step through points and hear each note."
