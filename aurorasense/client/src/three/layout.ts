@@ -13,12 +13,22 @@ export function oceanPositions(count: number): PositionFn {
 
 /** Abstract Geometric: a square grid of columns, height follows the value. */
 export const GEO_GAP = 2.2;
+
+/**
+ * Ground position (x, z) of grid cell i out of count. The grid is centered on
+ * the origin using the rows actually filled, so a short dataset is not pushed
+ * toward one corner and the camera does not need to pull back for empty rows.
+ */
+export function geoCell(i: number, count: number): [number, number] {
+  const cols = Math.max(1, Math.ceil(Math.sqrt(count)));
+  const rows = Math.max(1, Math.ceil(count / cols));
+  return [((i % cols) - (cols - 1) / 2) * GEO_GAP, (Math.floor(i / cols) - (rows - 1) / 2) * GEO_GAP];
+}
+
 export function geoPositions(count: number): PositionFn {
-  const cols = Math.ceil(Math.sqrt(count));
   return (p, i) => {
-    const cx = (i % cols) - cols / 2;
-    const cz = Math.floor(i / cols) - cols / 2;
-    return [cx * GEO_GAP, p.y * 0.5 + 0.5, cz * GEO_GAP];
+    const [x, z] = geoCell(i, count);
+    return [x, p.y * 0.5 + 0.5, z];
   };
 }
 

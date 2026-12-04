@@ -13,7 +13,7 @@ import {
   STUDIO_CAMERA_BASE,
   studioCameraBase,
 } from '../three/framing';
-import { geoPositions, oceanPositions, worldPositions } from '../three/layout';
+import { GEO_GAP, geoCell, geoPositions, oceanPositions, worldPositions } from '../three/layout';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 
 describe('camera framing for screen shape', () => {
@@ -189,7 +189,34 @@ describe('world layout used for framing', () => {
     expect(worldPositions(mapping('ocean', pts))).toEqual(pts.map((p, i) => oceanPositions(3)(p, i)));
     expect(worldPositions(mapping('ocean', pts))[2][1]).toBe(-22);
     expect(worldPositions(mapping('geometric', pts))).toEqual(pts.map((p, i) => geoPositions(3)(p, i)));
-    expect(worldPositions(mapping('geometric', pts))[0]).toEqual([-2.2, 2.5, -2.2]);
+    // 3 points: 2 columns, 2 rows, centered on the origin.
+    expect(worldPositions(mapping('geometric', pts))[0]).toEqual([-1.1, 2.5, -1.1]);
+  });
+
+  it('centers the geometric grid on the origin for any count', () => {
+    expect(geoCell(0, 1)).toEqual([0, 0]);
+    for (let n = 1; n <= 80; n++) {
+      const cells = Array.from({ length: n }, (_, i) => geoCell(i, n));
+      const xs = cells.map((c) => c[0]);
+      const zs = cells.map((c) => c[1]);
+      expect(Math.min(...xs) + Math.max(...xs)).toBeCloseTo(0, 9);
+      expect(Math.min(...zs) + Math.max(...zs)).toBeCloseTo(0, 9);
+      // Neighbors stay one gap apart and no two cells overlap.
+      expect(new Set(cells.map((c) => c.join(','))).size).toBe(n);
+    }
+    // 5 points fill 2 of 3 rows; the empty third row no longer shifts the grid.
+    expect(geoCell(0, 5)).toEqual([-GEO_GAP, -GEO_GAP / 2]);
+    expect(geoCell(4, 5)).toEqual([0, GEO_GAP / 2]);
+  });
+
+  it('frames a centered geometric grid no further back than the old corner offset one', () => {
+    const n = 12;
+    const pts = Array.from({ length: n }, () => pt(0, 4, 0));
+    const centered = worldPositions(mapping('geometric', pts));
+    const cols = Math.ceil(Math.sqrt(n));
+    const old = centered.map((p, i) => [((i % cols) - cols / 2) * GEO_GAP, p[1], (Math.floor(i / cols) - cols / 2) * GEO_GAP] as const);
+    const base = studioCameraBase(0.5);
+    expect(pullbackForPoints(centered, base, 0.5)).toBeLessThanOrEqual(pullbackForPoints(old, base, 0.5));
   });
 });
 
