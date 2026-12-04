@@ -4,6 +4,7 @@ import { Line, Sparkles, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { SensoryInstances, paletteColor, pointColor } from './shared';
+import { GEO_GAP, geoPositions, oceanPositions } from './layout';
 
 interface EnvProps {
   mapping: SynestheticMapping;
@@ -114,15 +115,7 @@ export function OceanDepths({ mapping, onPointClick }: EnvProps) {
   useFrame(({ clock }) => {
     if (group.current) group.current.position.y = Math.sin(clock.elapsedTime * 0.3) * 0.4 * mapping.motion.waveAmplitude;
   });
-  const positions = useMemo(
-    () =>
-      (p: SensoryPoint, i: number): [number, number, number] => [
-        p.x * 0.8,
-        6 - (i / Math.max(1, mapping.points.length - 1)) * 28,
-        p.z * 0.8,
-      ],
-    [mapping],
-  );
+  const positions = useMemo(() => oceanPositions(mapping.points.length), [mapping]);
   return (
     <group ref={group}>
       <fog attach="fog" args={['#03182b', 8, 60]} />
@@ -175,16 +168,7 @@ export function CosmicField({ mapping, onPointClick }: EnvProps) {
 // A strict grid of columns: height = value. The most "readable" environment.
 
 export function GeoAbstract({ mapping, onPointClick }: EnvProps) {
-  const positions = useMemo(() => {
-    const n = mapping.points.length;
-    const cols = Math.ceil(Math.sqrt(n));
-    const gap = 2.2;
-    return (p: SensoryPoint, i: number): [number, number, number] => {
-      const cx = (i % cols) - cols / 2;
-      const cz = Math.floor(i / cols) - cols / 2;
-      return [cx * gap, p.y * 0.5 + 0.5, cz * gap];
-    };
-  }, [mapping]);
+  const positions = useMemo(() => geoPositions(mapping.points.length), [mapping]);
 
   return (
     <group>
@@ -201,7 +185,7 @@ function GeoColumns({ mapping }: { mapping: SynestheticMapping }) {
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const n = mapping.points.length;
   const cols = Math.ceil(Math.sqrt(n));
-  const gap = 2.2;
+  const gap = GEO_GAP;
 
   const colors = useMemo(() => {
     const arr = new Float32Array(n * 3);

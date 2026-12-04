@@ -25,3 +25,68 @@ export function framedPosition(base: readonly [number, number, number], aspect: 
   const k = pullbackForAspect(aspect);
   return [base[0] * k, base[1] * k, base[2] * k];
 }
+
+/** Vertical field of view of the studio camera, in degrees. */
+export const STUDIO_FOV = 55;
+/** Never pull back further than this factor, however spread out the data is. */
+export const MAX_FIT_PULLBACK = 6;
+/** Fraction of the half screen kept free around the outermost points. */
+export const FIT_MARGIN = 0.12;
+/** Extra room for a point's own radius, in world units. */
+const POINT_PAD = 1;
+
+type V3 = readonly [number, number, number];
+
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm = (a: V3): [number, number, number] => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+const cross = (a: V3, b: V3): [number, number, number] => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+
+/**
+ * Smallest factor to multiply the base camera position by (camera looking at
+ * the origin) so that every point is on screen with a margin. Never less than
+ * the screen shape pullback, so small worlds look exactly as before.
+ */
+export function pullbackForPoints(
+  points: readonly V3[],
+  base: V3,
+  aspect: number,
+  fovDeg = STUDIO_FOV,
+): number {
+  const floor = pullbackForAspect(aspect);
+  if (!points.length || !Number.isFinite(aspect) || aspect <= 0) return floor;
+  const baseLen = Math.hypot(base[0], base[1], base[2]);
+  if (!baseLen) return floor;
+  // Camera basis. Moving the camera along the base direction changes only the
+  // depth of each point, so the needed distance has a closed form.
+  const forward = norm([-base[0], -base[1], -base[2]]);
+  const right = norm(cross(forward, [0, 1, 0]));
+  const up = cross(right, forward);
+  const tanV = Math.tan(((fovDeg * Math.PI) / 180) / 2) * (1 - FIT_MARGIN);
+  const tanH = tanV * aspect;
+  let needed = 0;
+  for (const p of points) {
+    const sx = Math.abs(dot(p, right)) + POINT_PAD;
+    const sy = Math.abs(dot(p, up)) + POINT_PAD;
+    // depth = dot(p, forward) + distance; it must cover the screen half widths.
+    const depth = Math.max(sx / tanH, sy / tanV, 2);
+    needed = Math.max(needed, depth - dot(p, forward));
+  }
+  const k = needed / baseLen;
+  return Math.min(Math.max(floor, k), Math.max(floor, MAX_FIT_PULLBACK));
+}
+
+/**
+ * Fog ranges are tuned for the default camera distance. When the camera pulls
+ * back, shift them by the same amount so the far side of the world stays clear.
+ */
+export function shiftedFog(near: number, far: number, base: V3, factor: number): [number, number] {
+  const extra = Math.max(0, (factor - 1) * Math.hypot(base[0], base[1], base[2]));
+  return [near + extra, far + extra];
+}
