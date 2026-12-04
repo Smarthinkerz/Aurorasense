@@ -2,21 +2,24 @@
 
 ## Last run
 - Started: 2026-12-04 23:28 (Muscat, UTC+4)
-- State: IN PROGRESS (previous run 17:28 to 17:58 finished)
+- Finished: 2026-12-05 00:20 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, lint, client and server builds (tsc + vite), tests, npm audit on main 2aa0be1: all green (120 server + 101 client tests), 0 vulnerabilities.
+- npm ci, lint, client and server builds (tsc + vite), tests, npm audit on main 52c37c1: all green (120 server + 107 client tests), 0 vulnerabilities.
+- Security pass over server routes: auth required on datasets, mappings, profile, analytics and checkout; dataset reads and deletes are scoped to the owner; login and register rate limited. Nothing new found.
 - Open pull requests before this run: none. Deployment: still none (latest GitHub deployment is from July 2026).
-- Last run's next step 1 (tablet portrait framing): reproduced at 768x1024 in a local production build. Root cause is the low camera angle (about 25 degrees): a flat, wide world becomes a thin strip on a tall pane. Letting the point fit decide the distance alone did not help, because the server never packs points tighter than about 18 units each side (spread is 18 to 44 depending on profile).
-- Last run's next step 3: trimmed upload message printed a raw row count.
+- Last run's next steps 1 to 3 (320px header, Abstract Geometric on portrait, Pro environments on portrait) checked in a local production build with a Pro test account.
+- Found while doing step 3: no environment's fog or background ever reached the scene (declared inside a group), so Ocean Depths showed a black band above its water surface.
 
 ## Merged to main this run (merge commit, CI green on branch and on main)
-- #56 Group thousands in the trimmed upload message: "the first 12,500 rows were kept" now uses rowLabel. 1 new test.
-- #57 Show more of the world on portrait screens: new studioCameraBase(aspect) in client/src/three/framing.ts tilts the camera up on portrait screens (default angle at square, 48 degrees at half as wide as tall and narrower, smooth in between, same distance); with points, the fit floor is the default distance instead of the full terrain pullback. SceneRoot uses it for position, fit and orbit max distance. Landscape unchanged. 6 new tests.
-- main now 52c37c1 (CI green): lint clean, 120 server + 107 client tests, build passes.
+- #58 Fit the landing header on 320px phones: below 360px tighter gutter, gaps, wordmark and button padding; page width now equals viewport at 320px (was 336px). 360px and up unchanged.
+- #59 Center the Abstract Geometric grid on the origin: new geoCell helper in client/src/three/layout.ts used by both the columns and the points; the grid was offset half a gap and by empty rows, which made the portrait fit pull back further. 2 new tests.
+- #60 Attach environment fog and backgrounds to the scene: fog and background now sit beside each environment's group so they attach to the scene. Ocean fog range 20 to 100 (was 8 to 60, never visible before) so deep rows stay readable. New dev dependency @react-three/test-renderer and atmosphere.test.tsx (fails on old code, passes now); vitest loads drei's ES build so tests share one copy of three.
+- main now 0244001 (CI green): lint clean, 120 server + 114 client tests, build passes.
 
 ## Verified
-- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite, 5 row dataset): at 768x1024 the DataScape ground fills about 380px of height instead of about 230px with every point on screen; Abstract Geometric at 768x1024 and a 390x844 phone also fine; 1440x900 desktop unchanged; no page errors. Server stopped by PID; temp database, node_modules and build output deleted.
+- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite, Pro test account, 12 row CSV): all five environments at 1440x900, 768x1024 and 390x844 with no page errors; landing header measured at 320, 340, 359, 360, 390, 768 and 1280px. Server stopped by PID; temp database, node_modules and build output deleted.
 
 ## Open pull requests
 - None.
@@ -26,11 +29,11 @@
 - Enterprise tier ($299) shows no features beyond Pro because collaboration and API access are not built (the README tier table says so plainly). Decide: build them, or change the tier.
 - Payments: the app uses Stripe (not Tap). Checkout, webhook and the Studio message "Checkout is not configured on this deployment yet ... add Stripe keys" (developer wording with a dash, shown to customers) left untouched per the payments rule. The checkout and webhook handlers in server/src/routes/rest.ts have no tests. Decide provider, wording, and whether the agent may add payment tests.
 - Repo root has a stray package-lock.json outside the aurorasense/ app folder; harmless, confirm it can be deleted.
-- Stale remote branches from merged PRs (agent/2026113*-* through agent/20261204-*, now 53 PRs worth including #56 and #57) could be deleted; the agent will not prune them without your confirmation.
+- Stale remote branches from merged PRs (agent/2026113*-* through agent/20261204-*, now 56 PRs worth including #58 to #60) could be deleted; the agent will not prune them without your confirmation.
 
 ## Next steps (in order)
-1. Landing header at 320px is still 16px too wide (rare screen size); consider a compact header below 360px.
-2. Abstract Geometric on portrait: objects are on screen but small; check whether its layout spread could be framed tighter.
-3. Review the other Studio environments (Neural Web, Ocean Depths, Cosmic Field; Pro only) on portrait with a Pro test account in a local build, since the new camera tilt applies to them too.
+1. Ocean Depths points are small and dim against the blue (predates #60; visible before the fog fix too). Check point size and emissive brightness in that environment, keeping other environments unchanged.
+2. Neural Web on a 390px phone: the leftmost point sits right at the edge; check the fit margin for Neural Web's raw coordinates.
+3. Now that fog is live, review fog ranges for DataScape, Neural Web and Abstract Geometric with large spread datasets (the camera fog shift in SceneRoot now takes effect) and with Record video exports.
 4. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
 5. If Fathi picks hosting, verify the Dockerfile build end to end and add a smoke test script for the live URL.
