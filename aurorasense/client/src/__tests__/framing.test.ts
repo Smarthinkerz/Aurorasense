@@ -9,6 +9,9 @@ import {
   pullbackForAspect,
   pullbackForPoints,
   shiftedFog,
+  PORTRAIT_ELEVATION,
+  STUDIO_CAMERA_BASE,
+  studioCameraBase,
 } from '../three/framing';
 import { geoPositions, oceanPositions, worldPositions } from '../three/layout';
 import type { SensoryPoint, SynestheticMapping } from '../types';
@@ -51,12 +54,17 @@ describe('camera framing for screen shape', () => {
 const BASE = [0, 14, 30] as const;
 
 /** Projects a point for a camera at BASE * k looking at the origin; returns NDC x, y and depth. */
-function project(p: readonly [number, number, number], k: number, aspect: number) {
-  const len = Math.hypot(...BASE);
-  const f = [-BASE[0] / len, -BASE[1] / len, -BASE[2] / len];
+function project(
+  p: readonly [number, number, number],
+  k: number,
+  aspect: number,
+  base: readonly [number, number, number] = BASE,
+) {
+  const len = Math.hypot(...base);
+  const f = [-base[0] / len, -base[1] / len, -base[2] / len];
   const r = [-f[2], 0, f[0]].map((v) => v / Math.hypot(f[2], f[0]));
   const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  const v = [p[0] - BASE[0] * k, p[1] - BASE[1] * k, p[2] - BASE[2] * k];
+  const v = [p[0] - base[0] * k, p[1] - base[1] * k, p[2] - base[2] * k];
   const d = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const depth = d(v, f);
   const t = Math.tan((STUDIO_FOV * Math.PI) / 360);
@@ -106,13 +114,37 @@ describe('fitting the camera to the data', () => {
     expect(Math.abs(project([44, 0.5, 35], k, 16 / 9).x)).toBeLessThan(1);
   });
 
-  it('leaves compact worlds exactly as framed for the screen shape', () => {
+  it('leaves compact worlds at the default distance on wide screens', () => {
     const compact: [number, number, number][] = [
       [-10, 1, 8],
       [10, 12, -8],
     ];
     expect(pullbackForPoints(compact, BASE, 16 / 9)).toBe(1);
-    expect(pullbackForPoints(compact, BASE, 0.8)).toBe(pullbackForAspect(0.8));
+    expect(pullbackForPoints(compact, BASE, DESIGN_ASPECT)).toBe(1);
+  });
+
+  it('frames compact data closer on a portrait tablet, with every point still on screen', () => {
+    const compact: [number, number, number][] = [
+      [-10, 1, 8],
+      [10, 12, -8],
+      [-10, 12, -8],
+      [10, 1, 8],
+    ];
+    for (const aspect of [768 / 1024, 0.8, 0.6]) {
+      const k = pullbackForPoints(compact, BASE, aspect);
+      expect(k).toBeGreaterThanOrEqual(1);
+      expect(k).toBeLessThan(pullbackForAspect(aspect));
+      for (const p of compact) {
+        const s = project(p, k, aspect);
+        expect(s.depth).toBeGreaterThan(0);
+        expect(Math.abs(s.x)).toBeLessThanOrEqual(1 - FIT_MARGIN + 1e-9);
+        expect(Math.abs(s.y)).toBeLessThanOrEqual(1 - FIT_MARGIN + 1e-9);
+      }
+    }
+  });
+
+  it('never moves closer than the default distance on portrait screens', () => {
+    expect(pullbackForPoints([[0, 0, 0]], BASE, 0.5)).toBe(1);
   });
 
   it('falls back to the screen shape rule for empty or bad input', () => {
@@ -158,5 +190,51 @@ describe('world layout used for framing', () => {
     expect(worldPositions(mapping('ocean', pts))[2][1]).toBe(-22);
     expect(worldPositions(mapping('geometric', pts))).toEqual(pts.map((p, i) => geoPositions(3)(p, i)));
     expect(worldPositions(mapping('geometric', pts))[0]).toEqual([-2.2, 2.5, -2.2]);
+  });
+});
+
+describe('camera angle for portrait screens', () => {
+  const elevation = (b: readonly number[]) => (Math.atan2(b[1], Math.hypot(b[0], b[2])) * 180) / Math.PI;
+
+  it('keeps the default camera on landscape and square screens, and for bad input', () => {
+    for (const a of [1, 1.4, 16 / 9, 3, 0, -1, Number.NaN, Infinity]) {
+      expect(studioCameraBase(a)).toEqual([...STUDIO_CAMERA_BASE]);
+    }
+    expect(STUDIO_CAMERA_BASE).toEqual(BASE);
+  });
+
+  it('tilts up smoothly as the screen narrows, at the same distance', () => {
+    const len = Math.hypot(...STUDIO_CAMERA_BASE);
+    let last = elevation(STUDIO_CAMERA_BASE);
+    expect(elevation(studioCameraBase(1 - 1e-6))).toBeCloseTo(last, 3);
+    for (const a of [0.9, 0.75, 0.6, 0.5]) {
+      const b = studioCameraBase(a);
+      expect(Math.hypot(...b)).toBeCloseTo(len, 9);
+      expect(elevation(b)).toBeGreaterThan(last);
+      last = elevation(b);
+    }
+    expect(elevation(studioCameraBase(0.5))).toBeCloseTo(PORTRAIT_ELEVATION, 9);
+    expect(elevation(studioCameraBase(0.3))).toBeCloseTo(PORTRAIT_ELEVATION, 9);
+  });
+
+  it('keeps every point on screen from the tilted camera', () => {
+    const spread: [number, number, number][] = [
+      [-44, 0.5, 35],
+      [44, 12.5, 35],
+      [-44, 12.5, -35],
+      [44, 0.5, -35],
+      [-18, 1, 14],
+      [18, 12, -14],
+    ];
+    for (const aspect of [768 / 1024, 480 / 860, 390 / 590]) {
+      const base = studioCameraBase(aspect);
+      const k = pullbackForPoints(spread, base, aspect);
+      for (const p of spread) {
+        const s = project(p, k, aspect, base);
+        expect(s.depth).toBeGreaterThan(0);
+        expect(Math.abs(s.x)).toBeLessThan(1);
+        expect(Math.abs(s.y)).toBeLessThan(1);
+      }
+    }
   });
 });

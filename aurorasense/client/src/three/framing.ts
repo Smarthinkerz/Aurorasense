@@ -26,6 +26,31 @@ export function framedPosition(base: readonly [number, number, number], aspect: 
   return [base[0] * k, base[1] * k, base[2] * k];
 }
 
+/** Default studio camera position, tuned for desktop screens. */
+export const STUDIO_CAMERA_BASE: readonly [number, number, number] = [0, 14, 30];
+/** Camera elevation, in degrees, on the narrowest portrait screens. */
+export const PORTRAIT_ELEVATION = 48;
+/** Aspect at or below which the full portrait elevation applies. */
+const PORTRAIT_FULL_ASPECT = 0.5;
+
+/**
+ * Studio camera position for a screen shape. The worlds are flat and wide, so
+ * on a portrait screen a low camera leaves them as a thin band with empty
+ * space above and below. Tilting the camera up shows more of the ground's
+ * depth instead. Landscape screens keep the default; between square and the
+ * narrowest portrait the angle changes smoothly, so resizing does not jump.
+ * The distance from the origin stays the same.
+ */
+export function studioCameraBase(aspect: number): [number, number, number] {
+  const [bx, by, bz] = STUDIO_CAMERA_BASE;
+  if (!Number.isFinite(aspect) || aspect <= 0 || aspect >= 1) return [bx, by, bz];
+  const len = Math.hypot(bx, by, bz);
+  const base = Math.atan2(by, Math.hypot(bx, bz));
+  const t = Math.min(1, (1 - aspect) / (1 - PORTRAIT_FULL_ASPECT));
+  const elev = base + t * ((PORTRAIT_ELEVATION * Math.PI) / 180 - base);
+  return [0, len * Math.sin(elev), len * Math.cos(elev)];
+}
+
 /** Vertical field of view of the studio camera, in degrees. */
 export const STUDIO_FOV = 55;
 /** Never pull back further than this factor, however spread out the data is. */
@@ -50,8 +75,11 @@ const cross = (a: V3, b: V3): [number, number, number] => [
 
 /**
  * Smallest factor to multiply the base camera position by (camera looking at
- * the origin) so that every point is on screen with a margin. Never less than
- * the screen shape pullback, so small worlds look exactly as before.
+ * the origin) so that every point is on screen with a margin. Never closer
+ * than the default distance, so compact worlds on wide screens look exactly
+ * as before. On portrait screens the points decide: a compact dataset is
+ * framed closer instead of shrinking into a band sized for the whole world.
+ * Without points, the screen shape rule applies.
  */
 export function pullbackForPoints(
   points: readonly V3[],
@@ -59,10 +87,11 @@ export function pullbackForPoints(
   aspect: number,
   fovDeg = STUDIO_FOV,
 ): number {
-  const floor = pullbackForAspect(aspect);
-  if (!points.length || !Number.isFinite(aspect) || aspect <= 0) return floor;
+  const shapeOnly = pullbackForAspect(aspect);
+  if (!points.length || !Number.isFinite(aspect) || aspect <= 0) return shapeOnly;
+  const floor = 1;
   const baseLen = Math.hypot(base[0], base[1], base[2]);
-  if (!baseLen) return floor;
+  if (!baseLen) return shapeOnly;
   // Camera basis. Moving the camera along the base direction changes only the
   // depth of each point, so the needed distance has a closed form.
   const forward = norm([-base[0], -base[1], -base[2]]);
@@ -79,7 +108,7 @@ export function pullbackForPoints(
     needed = Math.max(needed, depth - dot(p, forward));
   }
   const k = needed / baseLen;
-  return Math.min(Math.max(floor, k), Math.max(floor, MAX_FIT_PULLBACK));
+  return Math.min(Math.max(floor, k), MAX_FIT_PULLBACK);
 }
 
 /**
