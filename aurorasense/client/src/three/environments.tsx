@@ -47,14 +47,16 @@ export function DataScape({ mapping, onPointClick }: EnvProps) {
   const sparkleSpread = (40 * extent) / TERRAIN_MIN_EXTENT;
 
   return (
-    <group>
+    <>
       <fog attach="fog" args={['#05070f', 30, 90]} />
-      <mesh geometry={terrain} receiveShadow>
-        <meshStandardMaterial vertexColors roughness={0.9} metalness={0.05} />
-      </mesh>
-      <SensoryInstances mapping={mapping} onPointClick={onPointClick} />
-      <Sparkles count={Math.round(80 * mapping.motion.particleDensity)} scale={[sparkleSpread, 14, sparkleSpread]} size={2} speed={mapping.motion.speed * 0.5} color={paletteColor(mapping, 0.5, 0.75)} />
-    </group>
+      <group>
+        <mesh geometry={terrain} receiveShadow>
+          <meshStandardMaterial vertexColors roughness={0.9} metalness={0.05} />
+        </mesh>
+        <SensoryInstances mapping={mapping} onPointClick={onPointClick} />
+        <Sparkles count={Math.round(80 * mapping.motion.particleDensity)} scale={[sparkleSpread, 14, sparkleSpread]} size={2} speed={mapping.motion.speed * 0.5} color={paletteColor(mapping, 0.5, 0.75)} />
+      </group>
+    </>
   );
 }
 
@@ -97,13 +99,15 @@ export function NeuralWeb({ mapping, onPointClick }: EnvProps) {
   }, [mapping]);
 
   return (
-    <group>
+    <>
       <fog attach="fog" args={['#05070f', 40, 110]} />
-      {links.map(([a, b, c], i) => (
-        <Line key={i} points={[a, b]} color={c} transparent opacity={0.35} lineWidth={1} />
-      ))}
-      <SensoryInstances mapping={mapping} geometry="icosahedron" onPointClick={onPointClick} />
-    </group>
+      <group>
+        {links.map(([a, b, c], i) => (
+          <Line key={i} points={[a, b]} color={c} transparent opacity={0.35} lineWidth={1} />
+        ))}
+        <SensoryInstances mapping={mapping} geometry="icosahedron" onPointClick={onPointClick} />
+      </group>
+    </>
   );
 }
 
@@ -117,16 +121,19 @@ export function OceanDepths({ mapping, onPointClick }: EnvProps) {
   });
   const positions = useMemo(() => oceanPositions(mapping.points.length), [mapping]);
   return (
-    <group ref={group}>
-      <fog attach="fog" args={['#03182b', 8, 60]} />
+    <>
+      {/* Starts past the nearest points so the deepest rows stay readable. */}
+      <fog attach="fog" args={['#03182b', 20, 100]} />
       <color attach="background" args={['#03182b']} />
-      <SensoryInstances mapping={mapping} positions={positions} onPointClick={onPointClick} />
-      <Sparkles count={Math.round(160 * mapping.motion.particleDensity)} scale={[36, 44, 36]} size={1.6} speed={0.25} color="#7fd4ff" opacity={0.5} />
-      <mesh position={[0, 9, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[140, 140]} />
-        <meshBasicMaterial color="#0a2f4d" transparent opacity={0.55} side={THREE.DoubleSide} />
-      </mesh>
-    </group>
+      <group ref={group}>
+        <SensoryInstances mapping={mapping} positions={positions} onPointClick={onPointClick} />
+        <Sparkles count={Math.round(160 * mapping.motion.particleDensity)} scale={[36, 44, 36]} size={1.6} speed={0.25} color="#7fd4ff" opacity={0.5} />
+        <mesh position={[0, 9, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[140, 140]} />
+          <meshBasicMaterial color="#0a2f4d" transparent opacity={0.55} side={THREE.DoubleSide} />
+        </mesh>
+      </group>
+    </>
   );
 }
 
@@ -153,14 +160,16 @@ export function CosmicField({ mapping, onPointClick }: EnvProps) {
   }, [mapping]);
 
   return (
-    <group>
+    <>
       <color attach="background" args={['#020208']} />
-      <Stars radius={90} depth={40} count={2500} factor={3} fade speed={mapping.motion.speed * 0.6} />
-      <points geometry={halo}>
-        <pointsMaterial size={0.5} vertexColors transparent opacity={0.8} sizeAttenuation blending={THREE.AdditiveBlending} depthWrite={false} />
-      </points>
-      <SensoryInstances mapping={mapping} geometry="octahedron" onPointClick={onPointClick} />
-    </group>
+      <group>
+        <Stars radius={90} depth={40} count={2500} factor={3} fade speed={mapping.motion.speed * 0.6} />
+        <points geometry={halo}>
+          <pointsMaterial size={0.5} vertexColors transparent opacity={0.8} sizeAttenuation blending={THREE.AdditiveBlending} depthWrite={false} />
+        </points>
+        <SensoryInstances mapping={mapping} geometry="octahedron" onPointClick={onPointClick} />
+      </group>
+    </>
   );
 }
 
@@ -171,12 +180,14 @@ export function GeoAbstract({ mapping, onPointClick }: EnvProps) {
   const positions = useMemo(() => geoPositions(mapping.points.length), [mapping]);
 
   return (
-    <group>
+    <>
       <fog attach="fog" args={['#05070f', 35, 95]} />
-      <gridHelper args={[80, 40, '#1c2536', '#11182a']} position={[0, 0, 0]} />
-      <GeoColumns mapping={mapping} />
-      <SensoryInstances mapping={mapping} geometry="box" positions={positions} onPointClick={onPointClick} breathe={false} />
-    </group>
+      <group>
+        <gridHelper args={[80, 40, '#1c2536', '#11182a']} position={[0, 0, 0]} />
+        <GeoColumns mapping={mapping} />
+        <SensoryInstances mapping={mapping} geometry="box" positions={positions} onPointClick={onPointClick} breathe={false} />
+      </group>
+    </>
   );
 }
 
