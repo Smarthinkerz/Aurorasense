@@ -35,24 +35,24 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen">
-      <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-5 sm:px-6">
-        <span className="font-display shrink-0 text-base tracking-wide sm:text-lg">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-5 min-[360px]:gap-3 min-[360px]:px-4 sm:px-6">
+        <span className="font-display shrink-0 text-sm tracking-wide min-[360px]:text-base sm:text-lg">
           aurora<span className="aurora-text">sense</span>
         </span>
-        <nav aria-label="Main" className="flex items-center gap-2 sm:gap-3">
+        <nav aria-label="Main" className="flex items-center gap-1.5 min-[360px]:gap-2 sm:gap-3">
           <a href="#pricing" className="hidden text-sm text-dim hover:text-ink sm:inline">
             Pricing
           </a>
           {user ? (
-            <Link to="/studio" className="btn-primary whitespace-nowrap !px-3.5 sm:!px-5">
+            <Link to="/studio" className="btn-primary whitespace-nowrap !px-3 min-[360px]:!px-3.5 sm:!px-5">
               Open Studio
             </Link>
           ) : (
             <>
-              <Link to="/auth" className="btn-ghost whitespace-nowrap !px-3.5 sm:!px-5">
+              <Link to="/auth" className="btn-ghost whitespace-nowrap !px-3 min-[360px]:!px-3.5 sm:!px-5">
                 Sign in
               </Link>
-              <Link to="/auth?mode=register" className="btn-primary whitespace-nowrap !px-3.5 sm:!px-5">
+              <Link to="/auth?mode=register" className="btn-primary whitespace-nowrap !px-3 min-[360px]:!px-3.5 sm:!px-5">
                 Start free
               </Link>
             </>
