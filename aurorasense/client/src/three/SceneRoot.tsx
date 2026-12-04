@@ -4,23 +4,43 @@ import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { ENV_COMPONENTS } from './environments';
-import { framedPosition } from './framing';
+import { STUDIO_FOV, pullbackForPoints, shiftedFog } from './framing';
+import { worldPositions } from './layout';
 
 const CAMERA_BASE: [number, number, number] = [0, 14, 30];
+const ORBIT_MAX_DISTANCE = 90;
 
-/** Pulls the camera back on portrait screens so the whole world stays in frame. */
-function FitCameraToScreen() {
+/**
+ * Pulls the camera back on portrait screens and for spread out data, so every
+ * point stays in frame. Fog moves back by the same distance.
+ */
+function FitCameraToWorld({ mapping }: { mapping: SynestheticMapping }) {
   const camera = useThree((s) => s.camera);
-  const controls = useThree((s) => s.controls) as { update?: () => void } | null;
+  const controls = useThree((s) => s.controls) as { update?: () => void; maxDistance?: number } | null;
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
   const aspect = height > 0 ? width / height : 0;
+  const points = useMemo(() => worldPositions(mapping), [mapping]);
+  const factor = useMemo(() => (aspect ? pullbackForPoints(points, CAMERA_BASE, aspect) : 1), [points, aspect]);
   useEffect(() => {
     if (!aspect) return;
-    camera.position.set(...framedPosition(CAMERA_BASE, aspect));
+    camera.position.set(...CAMERA_BASE.map((c) => c * factor) as [number, number, number]);
     camera.lookAt(0, 0, 0);
+    if (controls) controls.maxDistance = Math.max(ORBIT_MAX_DISTANCE, Math.hypot(...CAMERA_BASE) * factor * 1.4);
     controls?.update?.();
-  }, [aspect, camera, controls]);
+  }, [aspect, factor, camera, controls]);
+  // Fog is attached by the environment; remember its tuned range once and shift it.
+  const fogBase = useRef(new WeakMap<THREE.Fog, [number, number]>());
+  useFrame(({ scene }) => {
+    const fog = scene.fog;
+    if (!(fog instanceof THREE.Fog)) return;
+    let base = fogBase.current.get(fog);
+    if (!base) {
+      base = [fog.near, fog.far];
+      fogBase.current.set(fog, base);
+    }
+    [fog.near, fog.far] = shiftedFog(base[0], base[1], CAMERA_BASE, factor);
+  });
   return null;
 }
 
@@ -39,7 +59,7 @@ export function SceneRoot({
       key={mapping.environment + mapping.seed}
       dpr={[1, 2]}
       gl={{ preserveDrawingBuffer: true, antialias: true }}
-      camera={{ position: CAMERA_BASE, fov: 55 }}
+      camera={{ position: CAMERA_BASE, fov: STUDIO_FOV }}
       onCreated={({ gl }) => onCanvasReady?.(gl.domElement)}
     >
       <color attach="background" args={['#05070f']} />
@@ -49,8 +69,8 @@ export function SceneRoot({
       <Suspense fallback={null}>
         <Env mapping={mapping} onPointClick={onPointClick} />
       </Suspense>
-      <OrbitControls makeDefault enableDamping dampingFactor={0.08} maxDistance={90} minDistance={4} />
-      <FitCameraToScreen />
+      <OrbitControls makeDefault enableDamping dampingFactor={0.08} maxDistance={ORBIT_MAX_DISTANCE} minDistance={4} />
+      <FitCameraToWorld mapping={mapping} />
     </Canvas>
   );
 }
