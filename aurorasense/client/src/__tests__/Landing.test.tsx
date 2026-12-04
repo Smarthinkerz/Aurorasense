@@ -89,4 +89,21 @@ describe('Landing', () => {
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Turn a file into a world' }).getAttribute('href')).toBe('/studio');
   });
+
+  it('keeps the header on one line on phones', () => {
+    fetchMock.mockResolvedValue(json({ tiers: [] }));
+    renderLanding();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    // Header buttons never wrap and use tighter padding below the sm breakpoint.
+    for (const name of ['Sign in', 'Start free']) {
+      const cls = within(nav).getByRole('link', { name }).className;
+      expect(cls).toContain('whitespace-nowrap');
+      expect(cls).toContain('!px-3.5');
+      expect(cls).toContain('sm:!px-5');
+    }
+    // The in page Pricing link is dropped on phones; the section is reached by scrolling.
+    expect(within(nav).getByRole('link', { name: 'Pricing' }).className).toMatch(/\bhidden\b.*\bsm:inline\b/);
+    // The footer keeps a side gutter.
+    expect(screen.getByRole('contentinfo').className).toContain('px-4');
+  });
 });

@@ -35,24 +35,24 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-        <span className="font-display text-lg tracking-wide">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-5 sm:px-6">
+        <span className="font-display shrink-0 text-base tracking-wide sm:text-lg">
           aurora<span className="aurora-text">sense</span>
         </span>
-        <nav className="flex items-center gap-3">
-          <a href="#pricing" className="text-sm text-dim hover:text-ink">
+        <nav aria-label="Main" className="flex items-center gap-2 sm:gap-3">
+          <a href="#pricing" className="hidden text-sm text-dim hover:text-ink sm:inline">
             Pricing
           </a>
           {user ? (
-            <Link to="/studio" className="btn-primary">
+            <Link to="/studio" className="btn-primary whitespace-nowrap !px-3.5 sm:!px-5">
               Open Studio
             </Link>
           ) : (
             <>
-              <Link to="/auth" className="btn-ghost">
+              <Link to="/auth" className="btn-ghost whitespace-nowrap !px-3.5 sm:!px-5">
                 Sign in
               </Link>
-              <Link to="/auth?mode=register" className="btn-primary">
+              <Link to="/auth?mode=register" className="btn-primary whitespace-nowrap !px-3.5 sm:!px-5">
                 Start free
               </Link>
             </>
@@ -79,7 +79,7 @@ export default function Landing() {
               and music, so patterns surface before you ask for them. The ribbon above is shaped by a small sample
               series. Yours is next.
             </p>
-            <div className="mt-8 flex justify-center gap-3">
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
               <Link to={user ? '/studio' : '/auth?mode=register'} className="btn-primary">
                 Turn a file into a world
               </Link>
@@ -133,7 +133,7 @@ export default function Landing() {
         </section>
       </main>
 
-      <footer className="border-t border-line py-8 text-center text-xs text-dim">
+      <footer className="border-t border-line px-4 py-8 text-center text-xs text-dim">
         AuroraSense · Built for people who think in more than one sense.
       </footer>
     </div>
