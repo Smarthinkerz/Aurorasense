@@ -98,11 +98,18 @@ describe('Landing', () => {
     for (const name of ['Sign in', 'Start free']) {
       const cls = within(nav).getByRole('link', { name }).className;
       expect(cls).toContain('whitespace-nowrap');
-      expect(cls).toContain('!px-3.5');
+      expect(cls).toContain('!px-3 ');
+      expect(cls).toContain('min-[360px]:!px-3.5');
       expect(cls).toContain('sm:!px-5');
     }
     // The in page Pricing link is dropped on phones; the section is reached by scrolling.
     expect(within(nav).getByRole('link', { name: 'Pricing' }).className).toMatch(/\bhidden\b.*\bsm:inline\b/);
+    // Below 360px (for example a 320px phone) the header tightens its gutter, gaps and wordmark so it fits without sideways scrolling.
+    const header = nav.closest('header')!;
+    expect(header.className).toMatch(/\bpx-3\b.*\bmin-\[360px\]:px-4\b.*\bsm:px-6\b/);
+    expect(header.className).toMatch(/\bgap-2\b.*\bmin-\[360px\]:gap-3\b/);
+    expect(nav.className).toMatch(/\bgap-1\.5\b.*\bmin-\[360px\]:gap-2\b/);
+    expect(header.querySelector('.font-display')!.className).toMatch(/\btext-sm\b.*\bmin-\[360px\]:text-base\b/);
     // The footer keeps a side gutter.
     expect(screen.getByRole('contentinfo').className).toContain('px-4');
   });
