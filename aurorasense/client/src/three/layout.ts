@@ -39,3 +39,31 @@ export function worldPositions(mapping: SynestheticMapping): Vec3[] {
   const fn = positionsFor(mapping);
   return mapping.points.map((p, i) => (fn ? fn(p, i) : [p.x, p.y, p.z]));
 }
+
+/** DataScape terrain: the side length it was designed at, in world units. */
+export const TERRAIN_MIN_EXTENT = 46;
+/** Ground left beyond the outermost point on each side, in world units. */
+export const TERRAIN_MARGIN = 6;
+/** Grid cells per side at the design extent, and the most ever used. */
+export const TERRAIN_BASE_SEGMENTS = 64;
+export const TERRAIN_MAX_SEGMENTS = 112;
+
+/**
+ * Side length and grid resolution of the DataScape terrain, so the ground
+ * reaches past every point instead of ending under a spread out dataset.
+ * Compact worlds keep the original 46 unit, 64 cell terrain.
+ */
+export function terrainSize(points: readonly Pick<SensoryPoint, 'x' | 'z'>[]): { extent: number; segments: number } {
+  let reach = 0;
+  for (const p of points) {
+    const r = Math.max(Math.abs(p.x), Math.abs(p.z));
+    if (Number.isFinite(r)) reach = Math.max(reach, r);
+  }
+  const extent = Math.max(TERRAIN_MIN_EXTENT, 2 * (reach + TERRAIN_MARGIN));
+  // Keep roughly the same cell size as the design terrain, within a budget.
+  const segments = Math.min(
+    TERRAIN_MAX_SEGMENTS,
+    Math.round((TERRAIN_BASE_SEGMENTS * extent) / TERRAIN_MIN_EXTENT),
+  );
+  return { extent, segments };
+}
