@@ -34,7 +34,7 @@ export default function Studio() {
       studio.selectDataset(res.dataset.id);
       setNotice(
         res.truncated
-          ? `"${res.dataset.name}" parsed: the first ${res.dataset.rowCount} rows were kept. Larger files are trimmed to this limit.`
+          ? `"${res.dataset.name}" parsed: the first ${rowLabel(res.dataset.rowCount)} were kept. Larger files are trimmed to this limit.`
           : `"${res.dataset.name}" parsed: ${rowLabel(res.dataset.rowCount)}.`,
       );
     },

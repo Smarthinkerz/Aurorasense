@@ -163,6 +163,19 @@ describe('Studio', () => {
     await waitFor(() => expect(status.textContent).toContain('the first 50 rows were kept'));
   });
 
+  it('groups thousands in the trimmed upload message', async () => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () => json({ dataset: { ...dataset, id: 'd3', name: 'huge.csv', rowCount: 12500 }, truncated: true }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['a,b\n1,2\n'], 'huge.csv', { type: 'text/csv' })] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status.textContent).toContain('the first 12,500 rows were kept'));
+  });
+
   it.each([
     [415, 'FILE_TYPE', 'That file type is not supported. Upload a .csv, .json, .txt or .md file.', 'chart.xlsx'],
     [422, 'BINARY', 'That file looks binary. Export it as CSV or JSON and upload again.', 'data.csv'],
