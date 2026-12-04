@@ -6,6 +6,7 @@ import { useAuth, useStudio } from '../store';
 import { SceneRoot } from '../three/SceneRoot';
 import { useSonification } from '../audio/useSonification';
 import { detectFormat, type PasteFormat } from '../lib/detectFormat';
+import { columnLabel, rowLabel } from '../lib/format';
 import { pickRecordingFormat, RECORDING_UNSUPPORTED } from '../lib/recorder';
 import type { DatasetSummary, EnvironmentId } from '../types';
 
@@ -34,7 +35,7 @@ export default function Studio() {
       setNotice(
         res.truncated
           ? `"${res.dataset.name}" parsed: the first ${res.dataset.rowCount} rows were kept. Larger files are trimmed to this limit.`
-          : `"${res.dataset.name}" parsed: ${res.dataset.rowCount} rows.`,
+          : `"${res.dataset.name}" parsed: ${rowLabel(res.dataset.rowCount)}.`,
       );
     },
     [studio],
@@ -539,10 +540,10 @@ export default function Studio() {
                       className={`flex-1 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                         d.id === studio.activeDatasetId ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
                       }`}
-                      title={`${d.rowCount} rows · ${d.columns.length} columns`}
+                      title={`${rowLabel(d.rowCount)} · ${columnLabel(d.columns.length)}`}
                     >
                       {d.name}
-                      <span className="ml-2 text-xs text-dim">{d.rowCount}r</span>
+                      <span className="ml-2 text-xs text-dim">{rowLabel(d.rowCount)}</span>
                     </button>
                     <button
                       ref={(el) => {
@@ -602,7 +603,7 @@ export default function Studio() {
             <section className="card p-3 text-xs leading-relaxed text-dim">
               <p className="mb-1 font-medium text-ink">{activeDataset.name}</p>
               <p>
-                {activeDataset.rowCount} rows · {activeDataset.columns.length} columns
+                {rowLabel(activeDataset.rowCount)} · {columnLabel(activeDataset.columns.length)}
               </p>
               <p className="mt-1">
                 {activeDataset.columns

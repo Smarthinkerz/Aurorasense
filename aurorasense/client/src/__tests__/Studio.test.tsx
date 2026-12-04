@@ -92,6 +92,22 @@ describe('Studio', () => {
     expect(screen.getByText('4 left this month')).toBeTruthy();
   });
 
+  it('spells out the row count in the dataset list', async () => {
+    route({
+      ...baseHandlers,
+      'GET /api/datasets': () =>
+        json({
+          datasets: [dataset, { ...dataset, id: 'd9', name: 'one.csv', rowCount: 1 }],
+          uploadsRemaining: 4,
+          tier: null,
+        }),
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    expect(screen.getByTitle('3 rows · 1 column').textContent).toBe('sales.csv3 rows');
+    expect(screen.getByTitle('1 row · 1 column').textContent).toBe('one.csv1 row');
+  });
+
   it('asks for confirmation before deleting, then deletes through the API', async () => {
     route({ ...baseHandlers, 'DELETE /api/datasets/d1': () => json({ deleted: true }) });
     renderStudio();
