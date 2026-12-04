@@ -4,7 +4,7 @@ import { Line, Sparkles, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { SensoryInstances, paletteColor, pointColor } from './shared';
-import { GEO_GAP, geoPositions, oceanPositions } from './layout';
+import { GEO_GAP, TERRAIN_MIN_EXTENT, geoPositions, oceanPositions, terrainSize } from './layout';
 
 interface EnvProps {
   mapping: SynestheticMapping;
@@ -16,10 +16,9 @@ interface EnvProps {
 // data points' Y values, so the landscape literally is the dataset.
 
 export function DataScape({ mapping, onPointClick }: EnvProps) {
+  const { extent, segments } = useMemo(() => terrainSize(mapping.points), [mapping.points]);
   const terrain = useMemo(() => {
-    const size = 64;
-    const extent = 46;
-    const geo = new THREE.PlaneGeometry(extent, extent, size, size);
+    const geo = new THREE.PlaneGeometry(extent, extent, segments, segments);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
@@ -44,7 +43,8 @@ export function DataScape({ mapping, onPointClick }: EnvProps) {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     return geo;
-  }, [mapping]);
+  }, [mapping, extent, segments]);
+  const sparkleSpread = (40 * extent) / TERRAIN_MIN_EXTENT;
 
   return (
     <group>
@@ -53,7 +53,7 @@ export function DataScape({ mapping, onPointClick }: EnvProps) {
         <meshStandardMaterial vertexColors roughness={0.9} metalness={0.05} />
       </mesh>
       <SensoryInstances mapping={mapping} onPointClick={onPointClick} />
-      <Sparkles count={Math.round(80 * mapping.motion.particleDensity)} scale={[40, 14, 40]} size={2} speed={mapping.motion.speed * 0.5} color={paletteColor(mapping, 0.5, 0.75)} />
+      <Sparkles count={Math.round(80 * mapping.motion.particleDensity)} scale={[sparkleSpread, 14, sparkleSpread]} size={2} speed={mapping.motion.speed * 0.5} color={paletteColor(mapping, 0.5, 0.75)} />
     </group>
   );
 }
