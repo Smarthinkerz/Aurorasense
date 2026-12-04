@@ -4,7 +4,7 @@ import { Line, Sparkles, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { SensoryInstances, paletteColor, pointColor } from './shared';
-import { GEO_GAP, TERRAIN_MIN_EXTENT, geoPositions, oceanPositions, terrainSize } from './layout';
+import { TERRAIN_MIN_EXTENT, geoCell, geoPositions, oceanPositions, terrainSize } from './layout';
 
 interface EnvProps {
   mapping: SynestheticMapping;
@@ -195,8 +195,6 @@ function GeoColumns({ mapping }: { mapping: SynestheticMapping }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const n = mapping.points.length;
-  const cols = Math.ceil(Math.sqrt(n));
-  const gap = GEO_GAP;
 
   const colors = useMemo(() => {
     const arr = new Float32Array(n * 3);
@@ -208,10 +206,9 @@ function GeoColumns({ mapping }: { mapping: SynestheticMapping }) {
     const mesh = ref.current;
     if (!mesh) return;
     mapping.points.forEach((p, i) => {
-      const cx = (i % cols) - cols / 2;
-      const cz = Math.floor(i / cols) - cols / 2;
+      const [x, z] = geoCell(i, n);
       const h = Math.max(0.15, p.y * 0.5);
-      dummy.position.set(cx * gap, h / 2, cz * gap);
+      dummy.position.set(x, h / 2, z);
       dummy.scale.set(0.7, h, 0.7);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
