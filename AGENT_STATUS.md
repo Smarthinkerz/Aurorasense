@@ -2,25 +2,28 @@
 
 ## Last run
 - Started: 2026-12-05 23:28 (Muscat, UTC+4)
-- Finished: not yet
-- State: RUNNING (previous run 2026-12-05 05:27 to 05:37 finished)
+- Finished: 2026-12-05 23:44 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- npm ci, lint, client and server builds (tsc + vite), tests on main 0244001: all green (120 server + 114 client). npm audit: 1 new low severity advisory (minimatch GHSA-3924-r96c-gp9w, dev dependency under typescript-eslint), fixed below.
+- npm ci, lint, client and server builds (tsc + vite), tests on main 39ceafc: all green (120 server + 122 client). npm audit: 0 vulnerabilities.
 - Open pull requests before this run: none. Deployment: still none (latest GitHub deployment is from July 2026).
-- Last run's next steps 1 to 3 checked in a local production build with a Pro test account (12 row and 600 row CSVs).
+- Last run's next steps 1 and 2 checked in a local production build with a Pro test account (40 row and 600 row CSVs).
+
+## Found
+- Selected point was marked only by a 1.6x size bump; with the Ocean glow it was hard to tell apart.
+- Point sampling used a whole number stride: 600 rows drew only 300 of the 500 allowed points (501 rows drew 251), and the Studio never said rows were skipped.
 
 ## Merged to main this run (merge commit, CI green on branch and on main)
-- #61 Bump minimatch 11.0.9 to 11.0.10 (lockfile only). npm audit: 0 vulnerabilities.
-- #62 Ocean Depths points glow and read clearly: points emit light in their own color (withGlow shader injection, Ocean only), drawn 1.3x larger, water surface opacity 0.55 to 0.3. Other environments unchanged. New ocean-glow.test.tsx (8 tests).
-- main now 39ceafc (CI green): lint clean, 120 server + 122 client tests, build passes.
+- #63 Selected point brightened 55 percent toward white in all five environments, written in place into the instance color attribute (a new array never reached the GPU; the first test run caught this). New selected-highlight.test.tsx (8 tests).
+- #64 sampleEvenly uses the full 500 point budget, evenly spaced, first and last rows kept. Studio dataset card says "The world shows 500 of 600 rows, evenly spaced from first to last." 7 new tests.
+- main now 2241eb4 (CI green): lint clean, 126 server + 131 client tests, build passes.
 
 ## Checked, no change needed
-- Neural Web on a 390px phone: leftmost point about 28px from the edge, inside the 12 percent fit margin, not clipped.
-- Fog with a 600 row dataset: DataScape, Neural Web and Abstract Geometric stay readable to the back rows at 1440x900 and 390x844. Record video export not rechecked (same canvas).
+- Cosmic Field with 600 rows at 1440x900 and 390x844: points stay readable in front of the star halo.
 
 ## Verified
-- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite, Pro test account): Ocean Depths before and after at 1440x900 and 390x844, no page errors. Server stopped by PID; temp database, node_modules and build output deleted.
+- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite, Pro test account): Ocean Depths selection and Cosmic Field at 1440x900 and 390x844, no page errors, "Point 5 of 500" on 600 rows. Servers stopped by PID; temp database, node_modules and build output deleted.
 
 ## Open pull requests
 - None.
@@ -30,11 +33,11 @@
 - Enterprise tier ($299) shows no features beyond Pro because collaboration and API access are not built (the README tier table says so plainly). Decide: build them, or change the tier.
 - Payments: the app uses Stripe (not Tap). Checkout, webhook and the Studio message "Checkout is not configured on this deployment yet ... add Stripe keys" (developer wording with a dash, shown to customers) left untouched per the payments rule. The checkout and webhook handlers in server/src/routes/rest.ts have no tests. Decide provider, wording, and whether the agent may add payment tests.
 - Repo root has a stray package-lock.json outside the aurorasense/ app folder; harmless, confirm it can be deleted.
-- Stale remote branches from merged PRs (agent/2026113*-* through agent/20261204-*, now 58 PRs worth including #58 to #62) could be deleted; the agent will not prune them without your confirmation.
+- Stale remote branches from merged PRs (agent/2026113*-* through agent/20261204-*, plus agent/20261205-*; 60 PRs worth through #64) could be deleted; the agent will not prune them without your confirmation.
 
 ## Next steps (in order)
-1. Ocean Depths: check Record video export and the selected point highlight with the new glow (glow may make the 1.6x selection less distinct; consider a brighter selection color).
-2. Cosmic Field: points can sit against the bright star halo; check readability at 390px with a large dataset.
+1. Record video export with the Ocean glow and the new selection color (not checked this run; same canvas, low risk).
+2. Saved mappings generated before #64 keep the old 300 point sample until regenerated; consider a "Regenerate for more points" hint only if users report it.
 3. Large uploads: parseJson still JSON.parses the full upload (bounded by 10 MB); revisit only if memory becomes a problem.
 4. If Fathi picks hosting, verify the Dockerfile build end to end and add a smoke test script for the live URL.
 5. If Fathi allows payment tests, add mocked tests for the checkout and webhook handlers in server/src/routes/rest.ts and app.ts.
