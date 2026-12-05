@@ -493,6 +493,25 @@ describe('Studio', () => {
     expect((screen.getByRole('button', { name: 'Previous point' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('says when the world shows a sample of the rows', async () => {
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ activeDatasetId: 'd1' }));
+    expect(screen.queryByTestId('sample-note')).toBeNull();
+    const mapping = (points: number, rowCount: number) =>
+      ({
+        environment: 'datascape',
+        points: Array.from({ length: points }, (_, i) => ({ id: i, label: `R${i}`, note: 'C4' })),
+        narrative: '',
+        stats: { rowCount, numericColumns: 1, categoricalColumns: 0 },
+      }) as unknown as SynestheticMapping;
+    act(() => useStudio.setState({ mapping: mapping(500, 1200) }));
+    expect(screen.getByTestId('sample-note').textContent).toBe('The world shows 500 of 1,200 rows, evenly spaced from first to last.');
+    act(() => useStudio.setState({ mapping: mapping(3, 3) }));
+    expect(screen.queryByTestId('sample-note')).toBeNull();
+  });
+
   it('adds pasted data through the API with the detected format and an optional name', async () => {
     let sent: unknown = null;
     route({

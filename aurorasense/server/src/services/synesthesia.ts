@@ -119,6 +119,19 @@ function noteFor(n: number, scale: number[], baseOctave: number): string {
   return `${NOTE_NAMES[degree]}${octave}`;
 }
 
+/**
+ * Picks up to `max` rows spread evenly across the dataset, always keeping the
+ * first and the last row. A whole number stride would waste the budget: 600
+ * rows with a limit of 500 would only draw every second row, 300 points.
+ */
+export function sampleEvenly<T>(rows: T[], max: number): T[] {
+  const limit = Math.max(0, Math.floor(max));
+  if (rows.length <= limit) return rows;
+  if (limit === 0) return [];
+  if (limit === 1) return [rows[0]];
+  return Array.from({ length: limit }, (_, i) => rows[Math.round((i * (rows.length - 1)) / (limit - 1))]);
+}
+
 export function generateMapping(opts: {
   environment: Environment;
   columns: ColumnStats[];
@@ -160,8 +173,7 @@ export function generateMapping(opts: {
   const colStats = (name: string | null) => columns.find((c) => c.name === name);
   const categories = colorCol ? colStats(colorCol)?.categories ?? null : null;
 
-  const step = Math.max(1, Math.ceil(rows.length / maxPoints));
-  const sampled = rows.filter((_, i) => i % step === 0).slice(0, maxPoints);
+  const sampled = sampleEvenly(rows, maxPoints);
 
   const points: SensoryPoint[] = sampled.map((row, i) => {
     const t = sampled.length > 1 ? i / (sampled.length - 1) : 0.5;

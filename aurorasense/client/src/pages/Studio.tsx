@@ -605,6 +605,12 @@ export default function Studio() {
               <p>
                 {rowLabel(activeDataset.rowCount)} · {columnLabel(activeDataset.columns.length)}
               </p>
+              {studio.mapping?.stats && studio.mapping.points.length < studio.mapping.stats.rowCount && (
+                <p className="mt-1" data-testid="sample-note">
+                  The world shows {studio.mapping.points.length.toLocaleString('en-US')} of{' '}
+                  {rowLabel(studio.mapping.stats.rowCount)}, evenly spaced from first to last.
+                </p>
+              )}
               <p className="mt-1">
                 {activeDataset.columns
                   .slice(0, 6)
