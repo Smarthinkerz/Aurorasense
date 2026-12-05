@@ -1,9 +1,9 @@
 # AuroraSense agent status
 
 ## Last run
-- Started: 2026-12-05 05:27 (Muscat, UTC+4)
-- Finished: 2026-12-05 05:37 (Muscat, UTC+4)
-- State: FINISHED
+- Started: 2026-12-05 23:28 (Muscat, UTC+4)
+- Finished: not yet
+- State: RUNNING (previous run 2026-12-05 05:27 to 05:37 finished)
 
 ## Audited
 - npm ci, lint, client and server builds (tsc + vite), tests on main 0244001: all green (120 server + 114 client). npm audit: 1 new low severity advisory (minimatch GHSA-3924-r96c-gp9w, dev dependency under typescript-eslint), fixed below.
