@@ -14,6 +14,21 @@ export function paletteColor(mapping: SynestheticMapping, t: number, l = 0.55): 
 }
 
 /**
+ * Adds each point's own color to its emitted light, so points glow in their
+ * color instead of relying only on the scene lights. Inserted after three.js
+ * computes the emissive term of the standard material; vColor carries the
+ * per instance color whenever instance colors are set.
+ */
+export function withGlow(fragmentShader: string, strength: number): string {
+  const anchor = '#include <emissivemap_fragment>';
+  if (!(strength > 0) || !fragmentShader.includes(anchor)) return fragmentShader;
+  return fragmentShader.replace(
+    anchor,
+    `${anchor}\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance += vColor.rgb * ${strength.toFixed(3)};\n#endif`,
+  );
+}
+
+/**
  * Instanced point cloud used by every environment. Handles per-point colour,
  * pulse animation (live ticks), selection highlight, and click → sonify.
  */
@@ -23,12 +38,18 @@ export function SensoryInstances({
   positions,
   onPointClick,
   breathe = true,
+  glow = 0,
+  scale = 1,
 }: {
   mapping: SynestheticMapping;
   geometry?: 'sphere' | 'box' | 'octahedron' | 'icosahedron';
   positions?: (p: SensoryPoint, i: number) => [number, number, number];
   onPointClick?: (p: SensoryPoint) => void;
   breathe?: boolean;
+  /** Emitted light in each point's own color, 0 for none. */
+  glow?: number;
+  /** Multiplies every point's size. */
+  scale?: number;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const selected = useStudio((s) => s.selectedPoint);
@@ -61,6 +82,19 @@ export function SensoryInstances({
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
+  const glowProps = useMemo(
+    () =>
+      glow > 0
+        ? {
+            onBeforeCompile: (shader: { fragmentShader: string }) => {
+              shader.fragmentShader = withGlow(shader.fragmentShader, glow);
+            },
+            customProgramCacheKey: () => `aurora-glow-${glow}`,
+          }
+        : {},
+    [glow],
+  );
+
   useFrame(({ clock }) => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -71,7 +105,7 @@ export function SensoryInstances({
       const pulse = breathe ? 1 + Math.sin(t * 1.4 + i * 0.7) * 0.07 * mapping.motion.waveAmplitude : 1;
       const sel = selected === p.id ? 1.6 : 1;
       dummy.position.set(x, y, z);
-      dummy.scale.setScalar(p.size * pulse * sel);
+      dummy.scale.setScalar(p.size * scale * pulse * sel);
       dummy.rotation.set(0, geometry === 'sphere' ? 0 : t * 0.3 + i, 0);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -99,6 +133,7 @@ export function SensoryInstances({
         metalness={0.15}
         emissiveIntensity={0.5}
         toneMapped={false}
+        {...glowProps}
       />
       <instancedBufferAttribute attach="instanceColor" args={[colors, 3]} />
     </instancedMesh>

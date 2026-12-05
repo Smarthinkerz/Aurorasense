@@ -114,6 +114,11 @@ export function NeuralWeb({ mapping, onPointClick }: EnvProps) {
 /* ----------------------------- Ocean Depths ---------------------------- */
 // Depth = data order (time). Points drift like bioluminescent life.
 
+/** Ocean point glow, point size multiplier and water surface opacity. */
+export const OCEAN_GLOW = 0.6;
+export const OCEAN_POINT_SCALE = 1.3;
+export const OCEAN_SURFACE_OPACITY = 0.3;
+
 export function OceanDepths({ mapping, onPointClick }: EnvProps) {
   const group = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
@@ -126,11 +131,13 @@ export function OceanDepths({ mapping, onPointClick }: EnvProps) {
       <fog attach="fog" args={['#03182b', 20, 100]} />
       <color attach="background" args={['#03182b']} />
       <group ref={group}>
-        <SensoryInstances mapping={mapping} positions={positions} onPointClick={onPointClick} />
+        {/* Bioluminescent: points glow in their own color and read larger
+            through the water and fog. */}
+        <SensoryInstances mapping={mapping} positions={positions} onPointClick={onPointClick} glow={OCEAN_GLOW} scale={OCEAN_POINT_SCALE} />
         <Sparkles count={Math.round(160 * mapping.motion.particleDensity)} scale={[36, 44, 36]} size={1.6} speed={0.25} color="#7fd4ff" opacity={0.5} />
         <mesh position={[0, 9, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[140, 140]} />
-          <meshBasicMaterial color="#0a2f4d" transparent opacity={0.55} side={THREE.DoubleSide} />
+          <meshBasicMaterial color="#0a2f4d" transparent opacity={OCEAN_SURFACE_OPACITY} side={THREE.DoubleSide} />
         </mesh>
       </group>
     </>
