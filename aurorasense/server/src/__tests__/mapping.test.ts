@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultTraits, generateMapping } from '../services/synesthesia.js';
+import { defaultTraits, generateMapping, sampleEvenly } from '../services/synesthesia.js';
 import { parseCsv } from '../services/parser.js';
 
 function map(csv: string, extra: { maxPoints?: number } = {}) {
@@ -67,5 +67,46 @@ describe('generateMapping dimension rules', () => {
     for (const p of mapping.points) {
       for (const v of [p.x, p.y, p.z, p.size, p.hue, p.lightness]) expect(Number.isFinite(v)).toBe(true);
     }
+  });
+});
+
+describe('sampleEvenly', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+  it('keeps every row when they fit', () => {
+    expect(sampleEvenly(rows(5), 10)).toEqual([0, 1, 2, 3, 4]);
+    expect(sampleEvenly(rows(10), 10)).toEqual(rows(10));
+  });
+
+  it('uses the whole budget instead of a whole number stride', () => {
+    // A stride of ceil(600 / 500) = 2 used to draw only 300 points.
+    expect(sampleEvenly(rows(600), 500)).toHaveLength(500);
+    expect(sampleEvenly(rows(501), 500)).toHaveLength(500);
+  });
+
+  it('keeps the first and last rows, in order, with no repeats', () => {
+    const out = sampleEvenly(rows(1234), 500);
+    expect(out[0]).toBe(0);
+    expect(out[out.length - 1]).toBe(1233);
+    for (let i = 1; i < out.length; i++) expect(out[i]).toBeGreaterThan(out[i - 1]);
+  });
+
+  it('spreads the picks evenly', () => {
+    const out = sampleEvenly(rows(1000), 11);
+    expect(out).toEqual([0, 100, 200, 300, 400, 500, 599, 699, 799, 899, 999]);
+  });
+
+  it('handles tiny limits', () => {
+    expect(sampleEvenly(rows(5), 1)).toEqual([0]);
+    expect(sampleEvenly(rows(5), 0)).toEqual([]);
+  });
+});
+
+describe('point budget', () => {
+  it('draws the full 500 points for a 600 row dataset', () => {
+    const body = Array.from({ length: 600 }, (_, i) => `${i},${(i * 7) % 31}`).join('\n');
+    const { mapping } = map(`a,b\n${body}\n`);
+    expect(mapping.points).toHaveLength(500);
+    expect(mapping.stats.rowCount).toBe(600);
   });
 });
