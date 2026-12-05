@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
@@ -11,6 +11,24 @@ export function pointColor(p: SensoryPoint): THREE.Color {
 export function paletteColor(mapping: SynestheticMapping, t: number, l = 0.55): THREE.Color {
   const hue = (mapping.palette.baseHue + t * mapping.palette.hueSpan) % 360;
   return new THREE.Color().setHSL(hue / 360, mapping.palette.saturation, l);
+}
+
+/** How far the selected point's color moves toward white (0 none, 1 white). */
+export const SELECTED_WHITEN = 0.55;
+
+/**
+ * Per instance colors for a point cloud. The selected point is lifted toward
+ * white so it stands out from its neighbors even when every point glows.
+ */
+export function instanceColors(points: SensoryPoint[], selectedId: number | null): Float32Array {
+  const arr = new Float32Array(points.length * 3);
+  const white = new THREE.Color(1, 1, 1);
+  points.forEach((p, i) => {
+    const c = pointColor(p);
+    if (p.id === selectedId) c.lerp(white, SELECTED_WHITEN);
+    c.toArray(arr, i * 3);
+  });
+  return arr;
 }
 
 /**
@@ -69,11 +87,17 @@ export function SensoryInstances({
     }
   }, [geometry]);
 
-  const colors = useMemo(() => {
-    const arr = new Float32Array(points.length * 3);
-    points.forEach((p, i) => pointColor(p).toArray(arr, i * 3));
-    return arr;
-  }, [points]);
+  const colors = useMemo(() => instanceColors(points, null), [points]);
+  const colorAttr = useRef<THREE.InstancedBufferAttribute>(null);
+
+  // Rewrite the colors in place when the selection changes; a new array would
+  // not reach the GPU because the attribute is created once.
+  useLayoutEffect(() => {
+    const attr = colorAttr.current;
+    if (!attr) return;
+    (attr.array as Float32Array).set(instanceColors(points, selected));
+    attr.needsUpdate = true;
+  }, [points, selected, colors]);
 
   const basePositions = useMemo(
     () => points.map((p, i) => (positions ? positions(p, i) : ([p.x, p.y, p.z] as [number, number, number]))),
@@ -135,7 +159,7 @@ export function SensoryInstances({
         toneMapped={false}
         {...glowProps}
       />
-      <instancedBufferAttribute attach="instanceColor" args={[colors, 3]} />
+      <instancedBufferAttribute ref={colorAttr} attach="instanceColor" args={[colors, 3]} />
     </instancedMesh>
   );
 }
