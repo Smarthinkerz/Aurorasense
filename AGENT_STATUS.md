@@ -1,6 +1,10 @@
 # AuroraSense agent status
 
-## Last run
+## Current run
+- Started: 2026-12-06 23:27 (Muscat, UTC+4)
+- State: IN PROGRESS
+
+## Previous run
 - Started: 2026-12-06 17:28 (Muscat, UTC+4)
 - Finished: 2026-12-06 17:45 (Muscat, UTC+4)
 - State: FINISHED
