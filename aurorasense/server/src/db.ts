@@ -131,6 +131,23 @@ export const users = {
       'UPDATE users SET tier = ?, stripeCustomerId = COALESCE(?, stripeCustomerId), stripeSubId = COALESCE(?, stripeSubId) WHERE id = ?',
     ).run(data.tier, data.stripeCustomerId ?? null, data.stripeSubId ?? null, id);
   },
+  /**
+   * Removes the account and everything it owns. Datasets, mappings and the
+   * cognitive profile cascade; analytics events would only be anonymized by
+   * their foreign key, so they are deleted explicitly in the same transaction.
+   */
+  deleteWithData(id: string) {
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM analytics_events WHERE userId = ?').run(id);
+      const changes = Number(db.prepare('DELETE FROM users WHERE id = ?').run(id).changes);
+      db.exec('COMMIT');
+      return changes;
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  },
   downgradeByStripeSub(stripeSubId: string) {
     db.prepare("UPDATE users SET tier = 'free', stripeSubId = NULL WHERE stripeSubId = ?").run(stripeSubId);
   },

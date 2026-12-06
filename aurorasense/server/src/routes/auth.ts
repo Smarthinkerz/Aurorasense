@@ -79,6 +79,31 @@ authRouter.post('/password', requireAuth, async (req, res) => {
   res.json({ ok: true, token: signToken(user) });
 });
 
+const accountDeletion = z.object({
+  password: z.string({ error: 'Enter your password to confirm.' }).min(1, 'Enter your password to confirm.'),
+});
+
+authRouter.delete('/account', requireAuth, async (req, res) => {
+  const parsed = accountDeletion.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+
+  const user = users.findById(req.user!.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (!(await bcrypt.compare(parsed.data.password, user.passwordHash))) {
+    return res.status(401).json({ error: 'Password is incorrect.', code: 'WRONG_PASSWORD' });
+  }
+  // Deleting the row would leave a paid subscription billing with no account
+  // behind it, so paid accounts are held until the subscription is canceled.
+  if (user.stripeSubId) {
+    return res.status(409).json({
+      error: 'Your paid subscription is still active. Cancel it first, then delete your account.',
+      code: 'SUBSCRIPTION_ACTIVE',
+    });
+  }
+  users.deleteWithData(user.id);
+  res.json({ ok: true });
+});
+
 function publicUser(u: { id: string; email: string; name: string; tier: string }) {
   return { id: u.id, email: u.email, name: u.name, tier: u.tier };
 }

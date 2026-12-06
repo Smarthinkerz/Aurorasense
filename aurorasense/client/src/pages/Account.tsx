@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { Link } from 'react-router';
 import { api, tokenStore } from '../lib/api';
 import { useAuth } from '../store';
+import { hardNavigate } from '../lib/navigation';
 
 export default function Account() {
   const user = useAuth((s) => s.user);
@@ -11,6 +12,27 @@ export default function Account() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function deleteAccount(e: FormEvent) {
+    e.preventDefault();
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      await api.del('/auth/account', { password: deletePassword });
+      // A full reload to the home page drops the session and any datasets
+      // still held in memory, and skips the sign in redirect of the guard.
+      tokenStore.clear();
+      hardNavigate('/');
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Something went wrong.');
+      setDeleting(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -107,6 +129,53 @@ export default function Account() {
               {busy ? 'One moment…' : 'Change password'}
             </button>
           </form>
+          <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Delete account</h2>
+          {!confirmingDelete ? (
+            <button type="button" className="btn-ghost w-full" onClick={() => setConfirmingDelete(true)}>
+              Delete my account
+            </button>
+          ) : (
+            <form onSubmit={deleteAccount} className="space-y-3">
+              <p className="text-sm text-dim">
+                This permanently deletes your account, your datasets, your mappings and your cognitive profile. It
+                cannot be undone.
+              </p>
+              <label htmlFor="delete-password" className="sr-only">
+                Password to confirm deletion
+              </label>
+              <input
+                id="delete-password"
+                className="field"
+                type="password"
+                required
+                placeholder="Your password"
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                autoComplete="current-password"
+              />
+              {deleteError && (
+                <p className="text-sm text-magenta" role="alert">
+                  {deleteError}
+                </p>
+              )}
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  className="btn-ghost flex-1"
+                  onClick={() => {
+                    setConfirmingDelete(false);
+                    setDeletePassword('');
+                    setDeleteError(null);
+                  }}
+                >
+                  Keep my account
+                </button>
+                <button type="submit" className="btn-primary flex-1" disabled={deleting}>
+                  {deleting ? 'Deleting…' : 'Delete forever'}
+                </button>
+              </div>
+            </form>
+          )}
           <p className="mt-6 text-center text-sm">
             <Link to="/studio" className="text-dim hover:text-ink">
               Back to the studio
