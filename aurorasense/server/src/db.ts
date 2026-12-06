@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS users (
   tier TEXT NOT NULL DEFAULT 'free',
   stripeCustomerId TEXT,
   stripeSubId TEXT,
+  tokenVersion INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS cognitive_profiles (
@@ -72,6 +73,13 @@ CREATE TABLE IF NOT EXISTS analytics_events (
 CREATE INDEX IF NOT EXISTS idx_events_user ON analytics_events(userId, type);
 `);
 
+// Databases created before tokenVersion existed get the column added in place.
+// Every existing session keeps working because old tokens count as version 0.
+const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+if (!userColumns.some((c) => c.name === 'tokenVersion')) {
+  db.exec('ALTER TABLE users ADD COLUMN tokenVersion INTEGER NOT NULL DEFAULT 0');
+}
+
 const cuid = () => `c${crypto.randomBytes(12).toString('hex')}`;
 
 /* -------------------------------- Types -------------------------------- */
@@ -84,6 +92,8 @@ export interface UserRow {
   tier: string;
   stripeCustomerId: string | null;
   stripeSubId: string | null;
+  /** Raised on every password change; tokens signed with an older value are rejected. */
+  tokenVersion: number;
   createdAt: string;
 }
 export interface ProfileRow {
@@ -123,8 +133,9 @@ export const users = {
     );
     return this.findById(id)!;
   },
+  /** Stores the new hash and signs out every existing session of the account. */
   setPassword(id: string, passwordHash: string) {
-    db.prepare('UPDATE users SET passwordHash = ? WHERE id = ?').run(passwordHash, id);
+    db.prepare('UPDATE users SET passwordHash = ?, tokenVersion = tokenVersion + 1 WHERE id = ?').run(passwordHash, id);
   },
   setSubscription(id: string, data: { tier: string; stripeCustomerId?: string; stripeSubId?: string }) {
     db.prepare(
