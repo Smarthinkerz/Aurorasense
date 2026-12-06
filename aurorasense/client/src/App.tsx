@@ -7,6 +7,7 @@ import AuthPage from './pages/AuthPage';
 // Studio carries three.js and Tone.js, so it loads only when opened.
 const Onboarding = lazy(() => import('./pages/Onboarding'));
 const Studio = lazy(() => import('./pages/Studio'));
+const Account = lazy(() => import('./pages/Account'));
 
 function PageLoading() {
   return (
@@ -53,6 +54,14 @@ export default function App() {
         element={
           <Protected>
             <Studio />
+          </Protected>
+        }
+      />
+      <Route
+        path="/account"
+        element={
+          <Protected>
+            <Account />
           </Protected>
         }
       />

@@ -123,6 +123,9 @@ export const users = {
     );
     return this.findById(id)!;
   },
+  setPassword(id: string, passwordHash: string) {
+    db.prepare('UPDATE users SET passwordHash = ? WHERE id = ?').run(passwordHash, id);
+  },
   setSubscription(id: string, data: { tier: string; stripeCustomerId?: string; stripeSubId?: string }) {
     db.prepare(
       'UPDATE users SET tier = ?, stripeCustomerId = COALESCE(?, stripeCustomerId), stripeSubId = COALESCE(?, stripeSubId) WHERE id = ?',

@@ -401,6 +401,9 @@ export default function Studio() {
               Take the quiz
             </Link>
           )}
+          <Link to="/account" className="text-dim hover:text-ink">
+            Account
+          </Link>
           <button className="text-dim hover:text-ink" onClick={logout}>
             Sign out
           </button>

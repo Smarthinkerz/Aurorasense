@@ -54,6 +54,31 @@ authRouter.get('/me', requireAuth, (req, res) => {
   });
 });
 
+const passwordChange = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password.'),
+  newPassword: z
+    .string()
+    .min(8, 'New password needs at least 8 characters.')
+    .max(200, 'New password can be at most 200 characters.'),
+});
+
+authRouter.post('/password', requireAuth, async (req, res) => {
+  const parsed = passwordChange.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+  const { currentPassword, newPassword } = parsed.data;
+
+  const user = users.findById(req.user!.id);
+  if (!user) return res.status(404).json({ error: 'Account not found.' });
+  if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    return res.status(401).json({ error: 'Current password is incorrect.', code: 'WRONG_PASSWORD' });
+  }
+  if (currentPassword === newPassword) {
+    return res.status(400).json({ error: 'Choose a new password that differs from the current one.' });
+  }
+  users.setPassword(user.id, await bcrypt.hash(newPassword, 12));
+  res.json({ ok: true, token: signToken(user) });
+});
+
 function publicUser(u: { id: string; email: string; name: string; tier: string }) {
   return { id: u.id, email: u.email, name: u.name, tier: u.tier };
 }
