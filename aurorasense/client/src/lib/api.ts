@@ -39,7 +39,13 @@ export const api = {
     fetch(`/api${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body ?? {}) }).then(handle),
   put: (path: string, body?: unknown) =>
     fetch(`/api${path}`, { method: 'PUT', headers: headers(), body: JSON.stringify(body ?? {}) }).then(handle),
-  del: (path: string) => fetch(`/api${path}`, { method: 'DELETE', headers: headers(false) }).then(handle),
+  del: (path: string, body?: unknown) =>
+    fetch(
+      `/api${path}`,
+      body === undefined
+        ? { method: 'DELETE', headers: headers(false) }
+        : { method: 'DELETE', headers: headers(), body: JSON.stringify(body) },
+    ).then(handle),
   upload: (path: string, form: FormData) =>
     fetch(`/api${path}`, { method: 'POST', headers: headers(false), body: form }).then(handle),
 };

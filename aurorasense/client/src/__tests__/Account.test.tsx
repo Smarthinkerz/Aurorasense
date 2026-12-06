@@ -5,6 +5,9 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import Account from '../pages/Account';
 import { useAuth } from '../store';
 import { tokenStore } from '../lib/api';
+import { hardNavigate } from '../lib/navigation';
+
+vi.mock('../lib/navigation', () => ({ hardNavigate: vi.fn() }));
 
 // Every request is answered here; nothing leaves the process.
 const fetchMock = vi.fn();
@@ -15,6 +18,7 @@ function json(status: number, body: unknown) {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  vi.mocked(hardNavigate).mockReset();
   vi.stubGlobal('fetch', fetchMock);
   tokenStore.set('old-token');
   useAuth.setState({ user: { id: 'u1', email: 'me@example.com', name: 'Me', tier: 'pro' } as never, ready: true });
@@ -87,5 +91,45 @@ describe('Account page', () => {
     renderAccount();
     fireEvent.click(screen.getByRole('link', { name: 'Back to the studio' }));
     expect(screen.getByText('Studio page')).toBeTruthy();
+  });
+
+  it('deletes the account after the password is confirmed and signs out', async () => {
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    fireEvent.change(screen.getByLabelText('Password to confirm deletion'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
+    await vi.waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/'));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/auth/account');
+    expect(init.method).toBe('DELETE');
+    expect(JSON.parse(init.body)).toEqual({ password: 'password123' });
+    expect(init.headers.Authorization).toBe('Bearer old-token');
+    expect(tokenStore.get()).toBeNull();
+  });
+
+  it('keeps the user signed in and explains when deletion is refused', async () => {
+    fetchMock.mockResolvedValue(
+      json(409, {
+        error: 'Your paid subscription is still active. Cancel it first, then delete your account.',
+        code: 'SUBSCRIPTION_ACTIVE',
+      }),
+    );
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    fireEvent.change(screen.getByLabelText('Password to confirm deletion'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/subscription is still active/);
+    expect(tokenStore.get()).toBe('old-token');
+    expect(useAuth.getState().user).not.toBeNull();
+  });
+
+  it('can back out of deletion without calling the server', () => {
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }));
+    expect(screen.queryByLabelText('Password to confirm deletion')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
