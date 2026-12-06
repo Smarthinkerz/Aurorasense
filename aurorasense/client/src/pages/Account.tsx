@@ -122,7 +122,7 @@ export default function Account() {
             )}
             {saved && (
               <p className="text-sm text-aurora" role="status">
-                Your password was changed. Use the new one next time you sign in.
+                Your password was changed and your other devices were signed out.
               </p>
             )}
             <button type="submit" className="btn-primary w-full" disabled={busy}>
