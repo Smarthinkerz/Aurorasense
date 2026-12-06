@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { users, profiles } from '../db.js';
+import { exportForUser, users, profiles } from '../db.js';
 import { requireAuth, signToken } from '../middleware/auth.js';
 
 export const authRouter = Router();
@@ -77,6 +77,16 @@ authRouter.post('/password', requireAuth, async (req, res) => {
   }
   users.setPassword(user.id, await bcrypt.hash(newPassword, 12));
   res.json({ ok: true, token: signToken(user) });
+});
+
+// Lets a signed in user download a copy of everything stored about them.
+authRouter.get('/export', requireAuth, (req, res) => {
+  const data = exportForUser(req.user!.id);
+  if (!data) return res.status(404).json({ error: 'Account not found.' });
+  const day = data.exportedAt.slice(0, 10);
+  res.setHeader('Content-Disposition', `attachment; filename="aurorasense-export-${day}.json"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(data);
 });
 
 const accountDeletion = z.object({
