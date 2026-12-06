@@ -1,8 +1,32 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, tokenStore } from '../lib/api';
 import { useAuth } from '../store';
 import { hardNavigate } from '../lib/navigation';
+import type { TierSpec } from '../types';
+
+interface PlanUsage {
+  tier: TierSpec;
+  uploadsRemaining: number | null;
+}
+
+/** The day the monthly upload count starts over: the first of next month, in UTC like the server. */
+export function nextResetLabel(now: Date = new Date()): string {
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return reset.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+}
+
+/** One plain sentence about this month's uploads for the plan. */
+export function usageSentence({ tier, uploadsRemaining }: PlanUsage, now: Date = new Date()): string {
+  if (tier.uploadsPerMonth === null || uploadsRemaining === null) {
+    return `Your ${tier.label} plan includes unlimited uploads.`;
+  }
+  const limit = tier.uploadsPerMonth;
+  const left = Math.max(0, Math.min(limit, uploadsRemaining));
+  const used = limit - left;
+  const uploads = limit === 1 ? 'upload' : 'uploads';
+  return `You have used ${used} of ${limit} ${uploads} this month, ${left} left. The count starts over on ${nextResetLabel(now)}.`;
+}
 
 export default function Account() {
   const user = useAuth((s) => s.user);
@@ -17,6 +41,24 @@ export default function Account() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [usage, setUsage] = useState<PlanUsage | null>(null);
+  const [usageError, setUsageError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get('/datasets')
+      .then((res) => {
+        if (!cancelled && res?.tier) setUsage({ tier: res.tier, uploadsRemaining: res.uploadsRemaining ?? null });
+      })
+      .catch(() => {
+        if (!cancelled) setUsageError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -97,6 +139,27 @@ export default function Account() {
               Signed in as {user.email} on the {user.tier} plan.
             </p>
           )}
+          <h2 className="mb-3 text-sm uppercase tracking-wider text-dim">Plan</h2>
+          <div className="mb-8 text-sm" aria-live="polite">
+            {usage ? (
+              <>
+                <p>{usageSentence(usage)}</p>
+                {usage.uploadsRemaining !== null && (
+                  <p className="mt-2 text-dim">
+                    Want more?{' '}
+                    <Link to="/studio" className="text-aurora hover:text-ink">
+                      Upgrade to Pro in the studio
+                    </Link>{' '}
+                    for unlimited uploads.
+                  </p>
+                )}
+              </>
+            ) : usageError ? (
+              <p className="text-dim">Your plan usage could not be loaded right now.</p>
+            ) : (
+              <p className="text-dim">Loading your plan usage…</p>
+            )}
+          </div>
           <h2 className="mb-3 text-sm uppercase tracking-wider text-dim">Change password</h2>
           <form onSubmit={submit} className="space-y-3">
             <label htmlFor="current-password" className="sr-only">
