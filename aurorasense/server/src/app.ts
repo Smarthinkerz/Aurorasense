@@ -47,6 +47,7 @@ export function createApp() {
   app.use('/api/auth/register', authLimiter);
   app.use('/api/auth/password', authLimiter);
   app.use('/api/auth/account', authLimiter);
+  app.use('/api/auth/export', authLimiter);
 
   app.get('/api/health', (_req, res) =>
     res.json({ ok: true, service: 'aurorasense', version: '1.0.0', time: new Date().toISOString() }),

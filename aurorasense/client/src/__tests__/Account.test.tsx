@@ -132,4 +132,37 @@ describe('Account page', () => {
     expect(screen.queryByLabelText('Password to confirm deletion')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('downloads the account data as a JSON file', async () => {
+    fetchMock.mockResolvedValue(json(200, { format: 'aurorasense-export', exportedAt: '2026-12-06T13:00:00.000Z' }));
+    const createUrl = vi.fn(() => 'blob:export');
+    const revokeUrl = vi.fn();
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = createUrl;
+    URL.revokeObjectURL = revokeUrl;
+    const clicked: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Download my data' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Your data was downloaded.');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/auth/export');
+    expect(init.headers.Authorization).toBe('Bearer old-token');
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    expect(clicked).toEqual(['aurorasense-export-2026-12-06.json']);
+    click.mockRestore();
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+  });
+
+  it('explains when the download fails', async () => {
+    fetchMock.mockResolvedValue(json(401, { error: 'Session expired. Sign in again.' }));
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Download my data' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Session expired. Sign in again.');
+    expect(screen.getByRole('button', { name: 'Download my data' })).toBeTruthy();
+  });
 });

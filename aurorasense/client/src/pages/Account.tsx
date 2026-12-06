@@ -18,6 +18,33 @@ export default function Account() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exported, setExported] = useState(false);
+
+  async function downloadData() {
+    setExportError(null);
+    setExported(false);
+    setExporting(true);
+    try {
+      const data = await api.get('/auth/export');
+      const day = typeof data?.exportedAt === 'string' ? data.exportedAt.slice(0, 10) : 'data';
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aurorasense-export-${day}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExported(true);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function deleteAccount(e: FormEvent) {
     e.preventDefault();
     setDeleteError(null);
@@ -129,6 +156,23 @@ export default function Account() {
               {busy ? 'One moment…' : 'Change password'}
             </button>
           </form>
+          <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Your data</h2>
+          <p className="mb-3 text-sm text-dim">
+            Download a copy of your account details, datasets, mappings and cognitive profile as a JSON file.
+          </p>
+          <button type="button" className="btn-ghost w-full" onClick={downloadData} disabled={exporting}>
+            {exporting ? 'Preparing your file…' : 'Download my data'}
+          </button>
+          {exportError && (
+            <p className="mt-3 text-sm text-magenta" role="alert">
+              {exportError}
+            </p>
+          )}
+          {exported && (
+            <p className="mt-3 text-sm text-aurora" role="status">
+              Your data was downloaded.
+            </p>
+          )}
           <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Delete account</h2>
           {!confirmingDelete ? (
             <button type="button" className="btn-ghost w-full" onClick={() => setConfirmingDelete(true)}>
