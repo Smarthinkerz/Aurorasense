@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { datasets, events, UPLOAD_EVENT } from '../db.js';
-import { config } from '../config.js';
+import { config, uploadLimitLabel } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { looksTabSeparated } from '../services/delimiter.js';
 import { decodeUpload } from '../services/encoding.js';
@@ -65,12 +65,22 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
 
   const body = z
     .object({
-      name: z.string().trim().min(1).max(MAX_NAME_LENGTH).optional(),
-      sourceType: z.enum(['csv', 'json', 'text']).optional(),
-      content: z.string().max(config.maxUploadBytes).optional(),
+      name: z
+        .string({ error: 'Enter the dataset name as text.' })
+        .trim()
+        .min(1, 'Enter a name for the dataset.')
+        .max(MAX_NAME_LENGTH, `Keep the dataset name to ${MAX_NAME_LENGTH} characters or fewer.`)
+        .optional(),
+      sourceType: z.enum(['csv', 'json', 'text'], { error: 'Choose CSV, JSON or text as the data type.' }).optional(),
+      content: z
+        .string({ error: 'Paste the data as text.' })
+        .max(config.maxUploadBytes, `That data is larger than the ${uploadLimitLabel()} upload limit.`)
+        .optional(),
       // Multipart forms send strings, so "false" must stay false.
       live: z
-        .union([z.boolean(), z.enum(['true', 'false', '1', '0', 'on', 'off'])])
+        .union([z.boolean(), z.enum(['true', 'false', '1', '0', 'on', 'off'])], {
+          error: 'Set live to true or false.',
+        })
         .transform((v) => v === true || v === 'true' || v === '1' || v === 'on')
         .optional(),
     })
