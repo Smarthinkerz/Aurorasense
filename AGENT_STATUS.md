@@ -2,22 +2,23 @@
 
 ## Last run
 - Started: 2026-12-07 23:28 (Muscat, UTC+4)
-- State: RUNNING
+- Finished: 2026-12-07 23:36 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- main dd60aa6 at start: npm ci, lint, type check (client and server), build, tests: all green (141 server + 151 client). npm audit: 0 vulnerabilities.
-- Open pull requests at start: #67 only (no comments or reviews from Fathi). Deployment: still none (last GitHub deployment records are from July 2026).
+- main 7052f13 at start: npm ci, lint, type check (client and server), build, tests: all green (145 server + 159 client). npm audit: 0 vulnerabilities.
+- Open pull requests at start: #67 only (no comments or reviews from Fathi). Deployment: still none.
 - GitHub Actions still blocked: latest runs on main fail with no steps started (billing lock).
 - No new security problems found.
-- Next step 4 from the last run: Onboarding and Auth page copy and error messages. Page copy was clean (American English, no dashes; "Retake the quiz any time from the studio" is true, the Studio links to /onboarding; "3 uploads a month, 2 environments" matches the free tier). Found: (a) when the server cannot be reached, every page showed the browser's raw error ("Failed to fetch" / "Load failed"); a proxy 502 HTML page showed "Request failed (502)."; (b) register and login returned zod's default technical text for a missing email or password and for a name over 80 characters; spaces around the email were not trimmed.
+- Next step 3 from the last run: Studio and Account error messages. Found: (a) CSV problems showed csv-parse's own text, for example "Invalid Closing Quote: got "x" at line 2 instead of delimiter, record delimiter, trimable character (if activated) or comment"; (b) upload and mapping validation returned zod defaults ("Too big: expected string to have <=120 characters", "Invalid option: expected one of ..."); (c) the 413 message hard coded "10 MB" although MAX_UPLOAD_BYTES is configurable. Client pages (Studio, Account, Onboarding, Auth) all show server text through the api helper fixed in #72, so no client change was needed. Payment messages left untouched.
 
 ## Merged to main this run (merge commit)
-- #72 Show plain messages when sign in cannot reach the server. client/src/lib/api.ts maps network failures to "Could not reach AuroraSense. Check your connection and try again." and non JSON 5xx answers to "AuroraSense is not responding right now. Please try again in a moment." (covers every page that uses the api helper). server/src/routes/auth.ts: plain messages for missing email or password and long names; email and name trimmed; a blank name falls back to the email name. Name field capped at 80 characters. New tests: client api.test.ts (6), 2 AuthPage tests, 4 server validation tests.
-- CI could not run (billing lock). Merged on local results: lint clean, type check clean, build passes, 145 server + 159 client tests pass. Rechecked on main after merge: same results.
-- main now 7052f13.
+- #73 Show plain messages when uploaded data cannot be read. parser.ts csvErrorMessage maps csv-parse codes to plain sentences with the line number; datasets.ts and rest.ts (mappings route only) give plain validation messages; upload limit text follows MAX_UPLOAD_BYTES. New server test file plain-errors.test.ts (8 tests, no network).
+- CI could not run (billing lock). Merged on local results: lint clean, type check clean, build passes, 153 server + 159 client tests pass. Rechecked on main after merge: same results.
+- main now e32a37e.
 
 ## Verified
-- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite) at 390x844: registered with name "  Check User  ", stored as "Check User", Name maxlength 80, landed on /onboarding. Stopped the server by PID, then signed in: the alert reads "Could not reach AuroraSense. Check your connection and try again." and the button re-enables. No page errors. Temp database deleted.
+- No working deployment to check. Local production build (throwaway JWT_SECRET, temporary SQLite, deleted afterwards): uploading pasted CSV with an unclosed quote returns "Couldn't read that data: A quoted value never closes on line 3. Check for a missing quote mark."; generating with an unknown environment returns "Choose one of the listed environments." Server stopped by PID.
 
 ## Open pull requests
 - #67 Sign out other sessions when the password changes (draft). Adds a users.tokenVersion column (created at boot; ALTER TABLE adds it in place for existing SQLite files, default 0). Waits for Fathi because it changes the database schema. Branch is behind main; rebase or merge main into it before merging.
@@ -36,8 +37,8 @@
 ## Next steps (in order)
 1. Check whether GitHub Actions runs again (open check runs on main). Until it does, run lint, type check, build and all tests locally before every merge.
 2. If #67 is merged, confirm the checks on main and rerun the two device check; if Fathi asks for changes, apply them on the same branch (update it from main first).
-3. Audit the Studio and Account page error messages the same way (every server message in routes/datasets.ts and rest.ts reaches customers; payment messages stay untouched per the payments rule).
-4. Consider reading .xlsx uploads directly (a maintained parser without known advisories, row cap and zip bomb limits, tests with fixture files). If added, update the hero copy and the copy test format list.
+3. Consider reading .xlsx uploads directly (a maintained parser without known advisories, row cap and zip bomb limits, tests with fixture files). If added, update the hero copy, the copy test format list and the "Choose CSV, JSON or text" message.
+4. Audit the realtime stream (server/src/realtime.ts) for rate limits on emitted events and plain client messages when a stream disconnects.
 5. If Fathi picks an email provider, build forgot password with the sender mocked in tests.
 6. If Fathi picks hosting, verify the Dockerfile build end to end and add a smoke test script for the live URL.
 7. If Fathi allows payment tests, add mocked tests for the checkout and webhook handlers in server/src/routes/rest.ts and app.ts.
