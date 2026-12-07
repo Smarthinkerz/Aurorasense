@@ -107,3 +107,23 @@ describe('AuthPage landmarks', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Create your AuroraSense account');
   });
 });
+
+describe('AuthPage connection errors', () => {
+  it('shows a plain message when the server cannot be reached', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'rightpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Could not reach AuroraSense. Check your connection and try again.');
+    expect(alert.textContent).not.toContain('fetch');
+    const submit = screen.getAllByRole('button', { name: 'Sign in' }).find((b) => b.getAttribute('type') === 'submit');
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('limits the name field to the length the server accepts', () => {
+    renderAt('/auth?mode=register');
+    expect(screen.getByLabelText('Name').getAttribute('maxlength')).toBe('80');
+  });
+});

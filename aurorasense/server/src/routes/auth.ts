@@ -6,10 +6,15 @@ import { requireAuth, signToken } from '../middleware/auth.js';
 
 export const authRouter = Router();
 
+// Every message here is shown to customers as is, so each rule names its own wording.
 const credentials = z.object({
-  email: z.string().email('Enter a valid email address.'),
-  password: z.string().min(8, 'Password needs at least 8 characters.'),
-  name: z.string().min(1).max(80).optional(),
+  email: z.string({ error: 'Enter your email address.' }).trim().email('Enter a valid email address.'),
+  password: z.string({ error: 'Enter your password.' }).min(8, 'Password needs at least 8 characters.'),
+  name: z
+    .string({ error: 'Enter your name as text.' })
+    .trim()
+    .max(80, 'Keep your name to 80 characters or fewer.')
+    .optional(),
 });
 
 authRouter.post('/register', async (req, res) => {
