@@ -16,13 +16,26 @@ export class ApiError extends Error {
   }
 }
 
+export const OFFLINE_MESSAGE = 'Could not reach AuroraSense. Check your connection and try again.';
+export const SERVER_DOWN_MESSAGE = 'AuroraSense is not responding right now. Please try again in a moment.';
+
 async function handle(res: Response) {
   const isJson = res.headers.get('content-type')?.includes('application/json');
-  const body = isJson ? await res.json() : null;
+  const body = isJson ? await res.json().catch(() => null) : null;
   if (!res.ok) {
-    throw new ApiError(res.status, body?.error || `Request failed (${res.status}).`, body?.code);
+    const fallback = res.status >= 500 ? SERVER_DOWN_MESSAGE : `Request failed (${res.status}).`;
+    throw new ApiError(res.status, body?.error || fallback, body?.code);
   }
   return body;
+}
+
+// fetch rejects with a browser specific TypeError ("Failed to fetch", "Load failed") when the
+// network is down or the server cannot be reached. Customers see the message, so replace it.
+function send(path: string, init?: RequestInit) {
+  return fetch(`/api${path}`, init).then(handle, (err: unknown) => {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new ApiError(0, OFFLINE_MESSAGE, 'NETWORK');
+  });
 }
 
 function headers(json = true): HeadersInit {
@@ -34,18 +47,17 @@ function headers(json = true): HeadersInit {
 }
 
 export const api = {
-  get: (path: string) => fetch(`/api${path}`, { headers: headers(false) }).then(handle),
+  get: (path: string) => send(path, { headers: headers(false) }),
   post: (path: string, body?: unknown) =>
-    fetch(`/api${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body ?? {}) }).then(handle),
+    send(path, { method: 'POST', headers: headers(), body: JSON.stringify(body ?? {}) }),
   put: (path: string, body?: unknown) =>
-    fetch(`/api${path}`, { method: 'PUT', headers: headers(), body: JSON.stringify(body ?? {}) }).then(handle),
+    send(path, { method: 'PUT', headers: headers(), body: JSON.stringify(body ?? {}) }),
   del: (path: string, body?: unknown) =>
-    fetch(
-      `/api${path}`,
+    send(
+      path,
       body === undefined
         ? { method: 'DELETE', headers: headers(false) }
         : { method: 'DELETE', headers: headers(), body: JSON.stringify(body) },
-    ).then(handle),
-  upload: (path: string, form: FormData) =>
-    fetch(`/api${path}`, { method: 'POST', headers: headers(false), body: form }).then(handle),
+    ),
+  upload: (path: string, form: FormData) => send(path, { method: 'POST', headers: headers(false), body: form }),
 };
