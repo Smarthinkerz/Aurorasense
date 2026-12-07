@@ -2,22 +2,24 @@
 
 ## Last run
 - Started: 2026-12-07 11:27 (Muscat, UTC+4)
-- Finished: (in progress)
-- State: RUNNING
+- Finished: 2026-12-07 11:35 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- main 2fefd44 at start: npm ci, lint, type check (client and server), build, tests: all green (141 server + 146 client). npm audit: 0 vulnerabilities.
-- Open pull requests at start: #67 only (no comments or reviews from Fathi). Deployment: still none (latest GitHub deployment is from July 2026).
-- GitHub Actions is still blocked ("your account is locked due to a billing issue"); the check on main and on #70 did not start.
-- No new security problems found. Picked next step 4 from the last run: Studio upload limit message.
+- main 5b8b1ed at start: npm ci, lint, type check (client and server), build, tests: all green (141 server + 150 client). npm audit: 0 vulnerabilities.
+- Open pull requests at start: #67 only (no comments or reviews from Fathi). Deployment: still none.
+- GitHub Actions still blocked: "The job was not started because your account is locked due to a billing issue."
+- No new security problems found.
+- Next step 4 from the last run: Landing page and README copy against what the app does today. Found: the Landing hero said the app converts "spreadsheets", but the Studio only accepts .csv, .json, .txt and .md files (Excel workbooks are not read; pasting cells from a spreadsheet works). README said "live streams" (live mode is a simulated feed), did not describe the Account page, and its project layout was out of date.
 
 ## Merged to main this run (merge commit)
-- #70 Show the upload limit in the Studio before a file is picked. When a free user has 0 uploads left, the Studio says "You have used all your uploads this month. The count starts over on <first of next month>. Your existing datasets still work." with an "Upgrade to Pro for unlimited uploads" button (reuses the existing checkout call; no payment code changed). Upload and paste are disabled, and a dropped file is refused locally without sending it. nextResetLabel moved to client/src/lib/format.ts. 4 new client tests (fetch mocked).
-- CI could not run (billing lock). Merged on local results for the exact commit: lint clean, type check clean, build passes, 141 server + 150 client tests pass.
-- main now 5b8b1ed.
+- #71 Say exactly which input formats AuroraSense reads. Hero now reads "AuroraSense converts CSV files, cells pasted from a spreadsheet, JSON, and plain text into navigable 3D worlds...". New copy test checks every format the hero names is in the Studio file picker list (confirmed it fails on the old copy); guard list also blocks "Excel files", "xlsx", "live streams", "live data feed" on the Landing page. README intro, tier row, Account page description and project layout corrected.
+- CI could not run (billing lock). Merged on local results: lint clean, type check clean, build passes, 141 server + 151 client tests pass. Rechecked on main after merge: same results.
+- main now dd60aa6.
 
 ## Verified
-- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite) at 390x844: registered, used 3 uploads, Studio showed the limit notice with the upgrade button, upload button disabled, no horizontal scroll, no page errors. Server stopped by PID; temp database deleted.
+- No working deployment to check. Local production build (throwaway JWT_SECRET, temp SQLite) at 390x844: new hero text renders, 3 pricing cards, no horizontal scroll, no page errors.
+- Next step 3 (video export): Pro user on the local build, Ocean environment, generated a world, stepped to a point with Next point, recorded about 2.5 seconds. Download aurorasense-ocean.webm (VP9, 992x690) saved, notice "Video saved.", no page errors; a frame from the video shows the Ocean scene with its points. Server stopped by PID; temp database deleted.
 
 ## Open pull requests
 - #67 Sign out other sessions when the password changes (draft). Adds a users.tokenVersion column (created at boot; ALTER TABLE adds it in place for existing SQLite files, default 0). Waits for Fathi because it changes the database schema. Branch is behind main; rebase or merge main into it before merging.
@@ -36,8 +38,8 @@
 ## Next steps (in order)
 1. Check whether GitHub Actions runs again (open check runs on main). Until it does, run lint, type check, build and all tests locally before every merge.
 2. If #67 is merged, confirm the checks on main and rerun the two device check; if Fathi asks for changes, apply them on the same branch (update it from main first).
-3. Record video export with the Ocean glow and the new selection color (not yet checked; low risk).
-4. Audit the Landing page and README copy against what the app does today (plan usage, data export, delete account, upload limit notice) and fix any gaps in code only copy.
+3. Consider reading .xlsx uploads directly (a maintained parser without known advisories, row cap and zip bomb limits, tests with fixture files). If added, update the hero copy and the copy test format list.
+4. Audit the Onboarding and Auth page copy and error messages (American English, no dashes, clear wording) the same way the Landing page was audited this run.
 5. If Fathi picks an email provider, build forgot password with the sender mocked in tests.
 6. If Fathi picks hosting, verify the Dockerfile build end to end and add a smoke test script for the live URL.
 7. If Fathi allows payment tests, add mocked tests for the checkout and webhook handlers in server/src/routes/rest.ts and app.ts.
