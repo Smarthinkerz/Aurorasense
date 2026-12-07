@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { api, tokenStore } from '../lib/api';
 import { useAuth } from '../store';
 import { hardNavigate } from '../lib/navigation';
+import { nextResetLabel } from '../lib/format';
 import type { TierSpec } from '../types';
 
 interface PlanUsage {
@@ -10,11 +11,7 @@ interface PlanUsage {
   uploadsRemaining: number | null;
 }
 
-/** The day the monthly upload count starts over: the first of next month, in UTC like the server. */
-export function nextResetLabel(now: Date = new Date()): string {
-  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  return reset.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-}
+export { nextResetLabel };
 
 /** One plain sentence about this month's uploads for the plan. */
 export function usageSentence({ tier, uploadsRemaining }: PlanUsage, now: Date = new Date()): string {

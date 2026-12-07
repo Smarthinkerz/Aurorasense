@@ -609,4 +609,56 @@ describe('Studio', () => {
     expect(await screen.findByRole('link', { name: 'Retune profile' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Take the quiz' })).toBeNull();
   });
+
+  describe('monthly upload limit', () => {
+    const atLimit = { ...baseHandlers, 'GET /api/datasets': () => json({ datasets: [dataset], uploadsRemaining: 0, tier: null }) };
+    const dropOne = () => ({
+      dataTransfer: { files: [new File(['a,b\n1,2'], 'more.csv', { type: 'text/csv' })], types: ['Files'], dropEffect: 'none' },
+    });
+
+    it('explains the limit before a file is picked and disables upload and paste', async () => {
+      route(atLimit);
+      renderStudio();
+      const notice = await screen.findByTestId('upload-limit');
+      expect(notice.textContent).toMatch(/You have used all your uploads this month\. The count starts over on [A-Z][a-z]+ 1\./);
+      expect(notice.textContent).toContain('Your existing datasets still work.');
+      expect(notice.textContent).not.toMatch(/[\u2013\u2014]/);
+      const uploadBtn = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+      expect(uploadBtn.disabled).toBe(true);
+      expect(uploadBtn.getAttribute('aria-describedby')).toBe('upload-limit');
+      expect((screen.getByRole('button', { name: 'Or paste data' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(notice).getByRole('button', { name: 'Upgrade to Pro for unlimited uploads' })).toBeTruthy();
+    });
+
+    it('does not send a dropped file once the limit is reached', async () => {
+      route(atLimit);
+      renderStudio();
+      await screen.findByTestId('upload-limit');
+      const zone = screen.getByTestId('data-drop-zone');
+      fireEvent.drop(zone, dropOne());
+      await waitFor(() => expect(screen.getByRole('status').textContent ?? '').toMatch(/used all your uploads/));
+      expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/datasets' && i?.method === 'POST')).toBe(false);
+    });
+
+    it('starts checkout from the limit notice for free users', async () => {
+      const checkout = vi.fn((init?: RequestInit) => json({ url: '/checkout-test', method: init?.method }));
+      route({ ...atLimit, 'POST /api/billing/checkout': checkout });
+      const hrefSet = vi.fn();
+      vi.stubGlobal('location', { ...window.location, set href(v: string) { hrefSet(v); } });
+      renderStudio();
+      const notice = await screen.findByTestId('upload-limit');
+      fireEvent.click(within(notice).getByRole('button', { name: 'Upgrade to Pro for unlimited uploads' }));
+      await waitFor(() => expect(checkout).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(String(checkout.mock.calls[0]?.[0]?.body))).toEqual({ tier: 'pro' });
+    });
+
+    it('shows no limit notice while uploads remain or on unlimited plans', async () => {
+      route({ ...baseHandlers, 'GET /api/datasets': () => json({ datasets: [dataset], uploadsRemaining: null, tier: null }) });
+      renderStudio();
+      await screen.findByRole('button', { name: 'Delete sales.csv' });
+      expect(screen.queryByTestId('upload-limit')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByTestId('data-drop-zone').textContent).toContain('or drop a file here');
+    });
+  });
 });

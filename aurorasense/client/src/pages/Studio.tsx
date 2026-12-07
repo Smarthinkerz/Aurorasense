@@ -6,7 +6,7 @@ import { useAuth, useStudio } from '../store';
 import { SceneRoot } from '../three/SceneRoot';
 import { useSonification } from '../audio/useSonification';
 import { detectFormat, type PasteFormat } from '../lib/detectFormat';
-import { columnLabel, rowLabel } from '../lib/format';
+import { columnLabel, nextResetLabel, rowLabel } from '../lib/format';
 import { pickRecordingFormat, RECORDING_UNSUPPORTED } from '../lib/recorder';
 import type { DatasetSummary, EnvironmentId } from '../types';
 
@@ -20,6 +20,8 @@ export default function Studio() {
   const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const { playing, cursor, toggle, playPoint } = useSonification(studio.mapping);
+  // Free plans have a monthly cap. Say so before a file is picked instead of after it is sent.
+  const atUploadLimit = studio.uploadsRemaining !== null && studio.uploadsRemaining <= 0;
 
   useEffect(() => {
     void studio.loadDatasets();
@@ -84,9 +86,9 @@ export default function Studio() {
     (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = uploading ? 'none' : 'copy';
+      if (e.dataTransfer) e.dataTransfer.dropEffect = uploading || atUploadLimit ? 'none' : 'copy';
     },
-    [uploading],
+    [atUploadLimit, uploading],
   );
 
   const onDragLeave = useCallback((e: DragEvent) => {
@@ -102,6 +104,10 @@ export default function Studio() {
       dragDepth.current = 0;
       setDragActive(false);
       if (uploading) return;
+      if (atUploadLimit) {
+        setNotice(`You have used all your uploads this month. The count starts over on ${nextResetLabel()}.`);
+        return;
+      }
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
       if (files.length > 1) {
@@ -120,7 +126,7 @@ export default function Studio() {
       }
       void uploadFile(files[0]);
     },
-    [uploadFile, uploading],
+    [atUploadLimit, uploadFile, uploading],
   );
 
   /* ------------------------------ Paste ------------------------------- */
@@ -434,20 +440,35 @@ export default function Studio() {
               ref={uploadButtonRef}
               className="btn-ghost w-full"
               onClick={() => fileInput.current?.click()}
-              disabled={uploading}
+              disabled={uploading || atUploadLimit}
+              aria-describedby={atUploadLimit ? 'upload-limit' : undefined}
             >
               {uploading ? 'Parsing…' : 'Upload CSV · JSON · text'}
             </button>
-            <p className="mt-1 text-center text-xs text-dim" aria-live="polite">
-              {dragActive ? 'Release to upload' : 'or drop a file here'}
-            </p>
+            {atUploadLimit ? (
+              <div id="upload-limit" data-testid="upload-limit" className="mt-2 rounded-lg bg-panel-2 p-3 text-xs text-dim">
+                <p>
+                  You have used all your uploads this month. The count starts over on {nextResetLabel()}. Your
+                  existing datasets still work.
+                </p>
+                {user?.tier === 'free' && (
+                  <button className="mt-2 text-aurora hover:underline" onClick={() => void upgrade('pro')}>
+                    Upgrade to Pro for unlimited uploads
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="mt-1 text-center text-xs text-dim" aria-live="polite">
+                {dragActive ? 'Release to upload' : 'or drop a file here'}
+              </p>
+            )}
             <button
               ref={pasteToggleRef}
               className="mt-2 w-full text-xs text-dim hover:text-ink"
               aria-expanded={pasteOpen}
               aria-controls="paste-panel"
               onClick={() => (pasteOpen ? closePaste() : setPasteOpen(true))}
-              disabled={uploading}
+              disabled={uploading || (atUploadLimit && !pasteOpen)}
             >
               {pasteOpen ? 'Close paste panel' : 'Or paste data'}
             </button>
@@ -500,7 +521,7 @@ export default function Studio() {
                     className="w-full rounded-lg border border-line bg-panel-2 p-2 text-ink"
                   />
                 </label>
-                <button type="submit" className="btn-primary w-full !py-1.5" disabled={uploading}>
+                <button type="submit" className="btn-primary w-full !py-1.5" disabled={uploading || atUploadLimit}>
                   {uploading ? 'Parsing…' : 'Add pasted data'}
                 </button>
               </form>
