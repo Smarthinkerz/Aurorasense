@@ -50,10 +50,33 @@ function isDateLike(v: string): boolean {
   return !Number.isNaN(t);
 }
 
+/**
+ * Turns a csv-parse error into a sentence a customer can act on. The library's own
+ * messages name internal options ("record delimiter", "trimable character").
+ */
+export function csvErrorMessage(err: unknown): string {
+  const e = (err ?? {}) as { code?: unknown; lines?: unknown };
+  const line = typeof e.lines === 'number' && e.lines > 0 ? ` on line ${e.lines}` : '';
+  switch (e.code) {
+    case 'CSV_QUOTE_NOT_CLOSED':
+      return `A quoted value never closes${line}. Check for a missing quote mark.`;
+    case 'CSV_INVALID_CLOSING_QUOTE':
+    case 'CSV_INVALID_OPENING_QUOTE':
+    case 'INVALID_OPENING_QUOTE':
+      return `A quote mark is in an unexpected place${line}. Put quotes around the whole value or remove them.`;
+    case 'CSV_MAX_RECORD_SIZE':
+      return `One row is too long to read${line}.`;
+    default:
+      return 'That data could not be read as a table. Check that every row uses the same separator.';
+  }
+}
+
 export function parseCsv(input: string, maxRows: number): ParsedDataset {
   // An Excel style `sep=;` first line names the delimiter; it is not the header.
   const { text, delimiter: hinted } = stripSepHint(input);
-  const records: Record<string, string>[] = parse(text, {
+  let records: Record<string, string>[];
+  try {
+    records = parse(text, {
     columns: true,
     // Comma, tab (pasted from a spreadsheet), semicolon or pipe.
     delimiter: hinted ?? detectDelimiter(text.slice(0, 64 * 1024)),
@@ -64,7 +87,10 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
     // Stop at the storage cap instead of parsing the whole file into memory.
     // One extra record is read so callers can tell the file was truncated.
     to: maxRows + 1,
-  });
+    });
+  } catch (err) {
+    throw new Error(csvErrorMessage(err));
+  }
   const truncated = records.length > maxRows;
   return { ...analyze(records.slice(0, maxRows)), truncated };
 }

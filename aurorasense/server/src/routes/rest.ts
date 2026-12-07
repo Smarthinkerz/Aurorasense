@@ -32,8 +32,10 @@ mappingsRouter.get('/environments', (req, res) => {
 mappingsRouter.post('/generate', async (req, res) => {
   const body = z
     .object({
-      datasetId: z.string().min(1),
-      environment: z.enum(['datascape', 'neuralweb', 'ocean', 'cosmic', 'geometric']),
+      datasetId: z.string({ error: 'Choose a dataset first.' }).min(1, 'Choose a dataset first.'),
+      environment: z.enum(['datascape', 'neuralweb', 'ocean', 'cosmic', 'geometric'], {
+        error: 'Choose one of the listed environments.',
+      }),
     })
     .safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
