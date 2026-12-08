@@ -1,6 +1,6 @@
 # AuroraSense
 
-**See sounds. Feel numbers.** AuroraSense (built from the SynapSync product spec) turns a dataset (a CSV or tab separated file, JSON, plain text, or cells pasted from a spreadsheet) into an immersive, personalized 3D synesthetic experience with generative spatial audio. Pro adds a live mode that animates the scene from a simulated feed built from the dataset's own ranges. Excel workbooks (.xlsx) are not read directly; save as CSV or paste the cells.
+**See sounds. Feel numbers.** AuroraSense (built from the SynapSync product spec) turns a dataset (a CSV or tab separated file, an Excel workbook (.xlsx, first sheet), JSON, plain text, or cells pasted from a spreadsheet) into an immersive, personalized 3D synesthetic experience with generative spatial audio. Pro adds a live mode that animates the scene from a simulated feed built from the dataset's own ranges. Older .xls files and password protected workbooks are not read; save them as .xlsx or CSV.
 
 - **Backend** — Node 22 / Express / TypeScript, JWT auth, tier-gated Stripe billing, Socket.io realtime, deterministic AI mapping engine, optional OpenAI narrative enrichment.
 - **Frontend** — React 18 / TypeScript / Vite, React Three Fiber (5 environments), Tone.js sonification, Zustand, Tailwind v4.

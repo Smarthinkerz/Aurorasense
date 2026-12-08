@@ -461,7 +461,7 @@ export default function Studio() {
                 <span className="text-xs text-dim">{studio.uploadsRemaining} left this month</span>
               )}
             </div>
-            <input ref={fileInput} type="file" accept=".csv,.json,.txt,.md" className="hidden" onChange={onFile} />
+            <input ref={fileInput} type="file" accept=".csv,.xlsx,.json,.txt,.md" className="hidden" onChange={onFile} />
             <button
               ref={uploadButtonRef}
               className="btn-ghost w-full"
@@ -469,7 +469,7 @@ export default function Studio() {
               disabled={uploading || atUploadLimit}
               aria-describedby={atUploadLimit ? 'upload-limit' : undefined}
             >
-              {uploading ? 'Parsing…' : 'Upload CSV · JSON · text'}
+              {uploading ? 'Parsing…' : 'Upload CSV · Excel · JSON · text'}
             </button>
             {atUploadLimit ? (
               <div id="upload-limit" data-testid="upload-limit" className="mt-2 rounded-lg bg-panel-2 p-3 text-xs text-dim">
@@ -611,7 +611,7 @@ export default function Studio() {
               )}
               {!studio.datasets.length && (
                 <li className="px-1 py-2 text-xs leading-relaxed text-dim">
-                  No data yet. Upload any CSV, JSON array, or plain text. AuroraSense detects the columns and
+                  No data yet. Upload any CSV, Excel workbook (.xlsx), JSON array, or plain text. AuroraSense detects the columns and
                   builds your first world.
                 </li>
               )}

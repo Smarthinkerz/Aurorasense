@@ -6,7 +6,8 @@ import { config, uploadLimitLabel } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { looksTabSeparated } from '../services/delimiter.js';
 import { decodeUpload } from '../services/encoding.js';
-import { parseCsv, parseJson, parseText } from '../services/parser.js';
+import { analyze, parseCsv, parseJson, parseText, type ParsedDataset } from '../services/parser.js';
+import { readXlsx, XlsxError } from '../services/xlsx.js';
 import { uploadLimitMessage, uploadsRemaining, tierSpec } from '../services/tiers.js';
 
 export const datasetsRouter = Router();
@@ -18,6 +19,8 @@ const ACCEPTED_EXTENSIONS: Record<string, 'csv' | 'json' | 'text'> = {
   txt: 'text',
   md: 'text',
 };
+/** Spreadsheet workbooks are read from their bytes, not decoded as text. */
+const WORKBOOK_EXTENSION = 'xlsx';
 const MAX_NAME_LENGTH = 120;
 
 /** Turns an uploaded file name into a safe, readable dataset name. */
@@ -88,17 +91,29 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
 
   let text: string;
-  let sourceType = body.data.sourceType;
+  let sourceType: string | undefined = body.data.sourceType;
   let name = body.data.name;
+  let workbook: ParsedDataset | null = null;
 
-  if (req.file) {
+  if (req.file && !sourceType && fileExtension(req.file.originalname) === WORKBOOK_EXTENSION) {
+    try {
+      const read = readXlsx(req.file.buffer, config.maxStoredRows);
+      workbook = { ...analyze(read.records), truncated: read.truncated };
+    } catch (err) {
+      const message = err instanceof XlsxError ? err.message : 'That workbook could not be read. Export the sheet as CSV and upload that.';
+      return res.status(422).json({ error: message, code: 'WORKBOOK' });
+    }
+    sourceType = 'xlsx';
+    text = '';
+    name = name || datasetNameFromFile(req.file.originalname);
+  } else if (req.file) {
     const extension = fileExtension(req.file.originalname);
     const inferredType = !sourceType;
     if (!sourceType) {
       sourceType = ACCEPTED_EXTENSIONS[extension];
       if (!sourceType) {
         return res.status(415).json({
-          error: 'That file type is not supported. Upload a .csv, .json, .txt or .md file.',
+          error: 'That file type is not supported. Upload a .csv, .xlsx, .json, .txt or .md file.',
           code: 'FILE_TYPE',
         });
       }
@@ -142,8 +157,9 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
   }
 
   try {
-    const parsed =
-      sourceType === 'json'
+    const parsed = workbook
+      ? workbook
+      : sourceType === 'json'
         ? parseJson(text, config.maxStoredRows)
         : sourceType === 'text'
           ? parseText(text, config.maxStoredRows)
