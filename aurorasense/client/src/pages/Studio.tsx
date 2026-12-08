@@ -77,6 +77,9 @@ export default function Studio() {
       e.target.value = '';
       if (!file) return;
       await uploadFile(file);
+      // The upload button is disabled while parsing, which drops focus. Return it so
+      // keyboard users can hear the result and pick another file.
+      requestAnimationFrame(() => uploadButtonRef.current?.focus());
     },
     [uploadFile],
   );
@@ -145,23 +148,30 @@ export default function Studio() {
   const [pasteText, setPasteText] = useState('');
   const [pasteName, setPasteName] = useState('');
   const [pasteFormat, setPasteFormat] = useState<'auto' | PasteFormat>('auto');
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const pasteToggleRef = useRef<HTMLButtonElement>(null);
+  const pasteTextRef = useRef<HTMLTextAreaElement>(null);
   const detectedFormat = detectFormat(pasteText);
 
   const closePaste = useCallback(() => {
     setPasteOpen(false);
+    setPasteError(null);
     requestAnimationFrame(() => pasteToggleRef.current?.focus());
   }, []);
 
   const onPasteSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
+      // Errors stay inside the panel, next to the field they are about, so they are
+      // read once and tied to the data box instead of the status line far below.
       if (!pasteText.trim()) {
-        setNotice('Paste some data first.');
+        setPasteError('Paste some data first.');
+        pasteTextRef.current?.focus();
         return;
       }
       setUploading(true);
       setNotice(null);
+      setPasteError(null);
       try {
         const res = await api.post('/datasets', {
           content: pasteText,
@@ -174,7 +184,8 @@ export default function Studio() {
         setPasteFormat('auto');
         closePaste();
       } catch (err) {
-        setNotice(err instanceof Error ? err.message : 'Upload failed.');
+        setPasteError(err instanceof Error ? err.message : 'Upload failed.');
+        requestAnimationFrame(() => pasteTextRef.current?.focus());
       } finally {
         setUploading(false);
       }
@@ -522,12 +533,14 @@ export default function Studio() {
                 <label className="block">
                   <span className="mb-1 block text-dim">Data</span>
                   <textarea
+                    ref={pasteTextRef}
                     autoFocus
                     rows={6}
                     value={pasteText}
                     onChange={(e) => setPasteText(e.target.value)}
                     placeholder={'month,revenue\nJan,120\nFeb,95'}
-                    aria-describedby="paste-hint"
+                    aria-invalid={pasteError ? true : undefined}
+                    aria-describedby={pasteError ? 'paste-hint paste-error' : 'paste-hint'}
                     className="w-full rounded-lg border border-line bg-panel-2 p-2 font-mono text-xs text-ink"
                   />
                 </label>
@@ -535,6 +548,11 @@ export default function Studio() {
                   Copy cells straight from Excel or Google Sheets, or paste CSV, JSON or plain text. Commas,
                   semicolons, tabs and pipes all work as separators.
                 </p>
+                {pasteError && (
+                  <p id="paste-error" role="alert" className="text-magenta">
+                    {pasteError}
+                  </p>
+                )}
                 <label className="block">
                   <span className="mb-1 block text-dim">Format</span>
                   <select
