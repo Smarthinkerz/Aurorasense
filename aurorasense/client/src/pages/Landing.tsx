@@ -29,8 +29,23 @@ const SENSES = [
 export default function Landing() {
   const user = useAuth((s) => s.user);
   const [tiers, setTiers] = useState<TierSpec[]>([]);
+  const [tiersState, setTiersState] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
-    api.get('/billing/tiers').then((r) => setTiers(r.tiers)).catch(() => {});
+    let cancelled = false;
+    api
+      .get('/billing/tiers')
+      .then((r) => {
+        if (cancelled) return;
+        const list: TierSpec[] = Array.isArray(r?.tiers) ? r.tiers : [];
+        setTiers(list);
+        setTiersState(list.length > 0 ? 'ready' : 'error');
+      })
+      .catch(() => {
+        if (!cancelled) setTiersState('error');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
@@ -108,18 +123,34 @@ export default function Landing() {
         {/* Pricing */}
         <section id="pricing" aria-labelledby="pricing-heading" className="mx-auto max-w-6xl px-6 pb-24">
           <h2 id="pricing-heading" className="font-display mb-8 text-center text-2xl font-light">Pricing</h2>
-          <div className="grid gap-5 md:grid-cols-3">
+          {tiersState !== 'ready' && (
+            <p className="text-center text-sm text-dim" role="status">
+              {tiersState === 'loading'
+                ? 'Loading plans…'
+                : 'Plans could not be loaded right now. Refresh the page to try again.'}
+            </p>
+          )}
+          <ul role="list" aria-label="Plans" className="grid gap-5 md:grid-cols-3">
             {tiers.map((t) => (
-              <div key={t.name} className={`card p-6 ${t.name === 'pro' ? 'border-aurora/50' : ''}`}>
+              <li
+                key={t.name}
+                aria-labelledby={`plan-${t.name}`}
+                className={`card p-6 ${t.name === 'pro' ? 'border-aurora/50' : ''}`}
+              >
                 <div className="flex items-baseline justify-between">
-                  <h3 className="font-display text-lg font-normal">{t.label}</h3>
+                  <h3 id={`plan-${t.name}`} className="font-display text-lg font-normal">
+                    {t.label}
+                  </h3>
                   <p className="text-xl">
                     ${t.monthlyPriceUsd}
-                    <span className="text-sm text-dim">/mo</span>
+                    <span className="text-sm text-dim" aria-hidden="true">
+                      /mo
+                    </span>
+                    <span className="sr-only"> per month</span>
                   </p>
                 </div>
-                <ul className="mt-4 space-y-2 text-sm text-dim">
-                  <li>{t.uploadsPerMonth === null ? 'Unlimited uploads' : `${t.uploadsPerMonth} uploads / month`}</li>
+                <ul className="mt-4 space-y-2 text-sm text-dim" aria-label={`What ${t.label} includes`}>
+                  <li>{t.uploadsPerMonth === null ? 'Unlimited uploads' : `${t.uploadsPerMonth} uploads a month`}</li>
                   <li>{t.environments === 'all' ? 'All five environments' : `${t.environments.length} environments`}</li>
                   <li>{t.realtime ? 'Live mode with a simulated real-time feed' : 'Static datasets'}</li>
                   <li>{t.export4k ? 'Image exports + video capture' : 'Image exports'}</li>
@@ -127,9 +158,9 @@ export default function Landing() {
                 <Link to={user ? '/studio' : '/auth?mode=register'} className={`mt-6 w-full ${t.name === 'pro' ? 'btn-primary' : 'btn-ghost'}`}>
                   {t.name === 'free' ? 'Start free' : `Get ${t.label}`}
                 </Link>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       </main>
 

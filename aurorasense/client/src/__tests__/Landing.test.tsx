@@ -44,9 +44,10 @@ describe('Landing', () => {
   it('builds the pricing cards from the tier spec the server returns', async () => {
     fetchMock.mockResolvedValue(json({ tiers }));
     renderLanding();
-    const free = (await screen.findByRole('heading', { name: 'Free' })).closest('div.card') as HTMLElement;
-    const pro = screen.getByRole('heading', { name: 'Pro' }).closest('div.card') as HTMLElement;
-    expect(within(free).getByText('3 uploads / month')).toBeTruthy();
+    await screen.findByRole('heading', { name: 'Free' });
+    const free = screen.getByRole('listitem', { name: 'Free' });
+    const pro = screen.getByRole('listitem', { name: 'Pro' });
+    expect(within(free).getByText('3 uploads a month')).toBeTruthy();
     expect(within(free).getByText('2 environments')).toBeTruthy();
     expect(within(free).getByText('Static datasets')).toBeTruthy();
     expect(within(pro).getByText('Unlimited uploads')).toBeTruthy();
@@ -61,6 +62,35 @@ describe('Landing', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Pricing' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Free' })).toBeNull();
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'Plans could not be loaded right now. Refresh the page to try again.',
+    );
+  });
+
+  it('says the plans are loading, then lists them for screen readers with the price read per month', async () => {
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
+    renderLanding();
+    expect(screen.getByRole('status').textContent).toBe('Loading plans…');
+    answer(json({ tiers }));
+    const plans = await screen.findByRole('list', { name: 'Plans' });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(within(plans).getAllByRole('listitem', { name: /Free|Pro/ })).toHaveLength(2);
+    const pro = screen.getByRole('listitem', { name: 'Pro' });
+    // "/mo" is hidden from screen readers; they hear "per month" instead.
+    expect(within(pro).getByText('/mo').getAttribute('aria-hidden')).toBe('true');
+    expect(within(pro).getByText('per month').className).toContain('sr-only');
+    const includes = within(pro).getByRole('list', { name: 'What Pro includes' });
+    expect(within(includes).getByText('Live mode with a simulated real-time feed')).toBeTruthy();
+    // Each plan's action is a real link reachable with the keyboard.
+    expect(within(pro).getByRole('link', { name: 'Get Pro' }).tagName).toBe('A');
+    expect(within(screen.getByRole('listitem', { name: 'Free' })).getByRole('link', { name: 'Start free' })).toBeTruthy();
+  });
+
+  it('treats an empty plan list as not loaded instead of showing an empty section', async () => {
+    fetchMock.mockResolvedValue(json({ tiers: [] }));
+    renderLanding();
+    expect((await screen.findByText(/Plans could not be loaded right now/)).getAttribute('role')).toBe('status');
   });
 
   it('keeps the page content inside one main landmark with a labeled pricing region', () => {
