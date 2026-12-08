@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { api, tokenStore } from '../lib/api';
+import { api, ApiError, tokenStore } from '../lib/api';
 import { useAuth } from '../store';
 import { hardNavigate } from '../lib/navigation';
 import { nextResetLabel } from '../lib/format';
@@ -12,6 +12,14 @@ interface PlanUsage {
 }
 
 export { nextResetLabel };
+
+type PasswordField = 'current' | 'new' | 'confirm';
+
+/** Which field of the password form a failed change points at. */
+export function passwordErrorField(err: unknown): PasswordField {
+  if (err instanceof ApiError && err.status === 400 && /differs from the current/i.test(err.message)) return 'new';
+  return 'current';
+}
 
 /** One plain sentence about this month's uploads for the plan. */
 export function usageSentence({ tier, uploadsRemaining }: PlanUsage, now: Date = new Date()): string {
@@ -31,13 +39,33 @@ export default function Account() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<PasswordField | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletePasswordWrong, setDeletePasswordWrong] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const currentRef = useRef<HTMLInputElement>(null);
+  const newRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+  const deletePasswordRef = useRef<HTMLInputElement>(null);
+  const deleteStartRef = useRef<HTMLButtonElement>(null);
+  // Move focus after the delete form opens or closes, once the element exists.
+  const focusAfterToggle = useRef<'form' | 'start' | null>(null);
+
+  useEffect(() => {
+    if (focusAfterToggle.current === 'form') deletePasswordRef.current?.focus();
+    if (focusAfterToggle.current === 'start') deleteStartRef.current?.focus();
+    focusAfterToggle.current = null;
+  }, [confirmingDelete]);
+
+  function fieldRef(field: PasswordField) {
+    return field === 'new' ? newRef : field === 'confirm' ? confirmRef : currentRef;
+  }
 
   const [usage, setUsage] = useState<PlanUsage | null>(null);
   const [usageError, setUsageError] = useState(false);
@@ -87,6 +115,7 @@ export default function Account() {
   async function deleteAccount(e: FormEvent) {
     e.preventDefault();
     setDeleteError(null);
+    setDeletePasswordWrong(false);
     setDeleting(true);
     try {
       await api.del('/auth/account', { password: deletePassword });
@@ -96,16 +125,22 @@ export default function Account() {
       hardNavigate('/');
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Something went wrong.');
+      setDeletePasswordWrong(err instanceof ApiError && (err.code === 'WRONG_PASSWORD' || err.status === 400));
       setDeleting(false);
+      // The disabled button drops focus; put it back on the password field.
+      deletePasswordRef.current?.focus();
     }
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
     setSaved(false);
     if (newPassword !== confirmPassword) {
       setError('The new passwords do not match.');
+      setErrorField('confirm');
+      confirmRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -118,6 +153,10 @@ export default function Account() {
       setSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
+      const field = passwordErrorField(err);
+      setErrorField(field);
+      // The submit button is disabled while busy, which drops focus. Put it on the field to fix.
+      fieldRef(field).current?.focus();
     } finally {
       setBusy(false);
     }
@@ -164,7 +203,10 @@ export default function Account() {
             </label>
             <input
               id="current-password"
+              ref={currentRef}
               className="field"
+              aria-invalid={errorField === 'current' ? true : undefined}
+              aria-describedby={errorField === 'current' ? 'password-error' : undefined}
               type="password"
               required
               placeholder="Current password"
@@ -177,22 +219,31 @@ export default function Account() {
             </label>
             <input
               id="new-password"
+              ref={newRef}
               className="field"
+              aria-invalid={errorField === 'new' ? true : undefined}
+              aria-describedby={errorField === 'new' ? 'new-password-hint password-error' : 'new-password-hint'}
               type="password"
               required
               minLength={8}
               maxLength={200}
-              placeholder="New password (8+ characters)"
+              placeholder="New password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               autoComplete="new-password"
             />
+            <p id="new-password-hint" className="text-xs text-dim">
+              Use at least 8 characters.
+            </p>
             <label htmlFor="confirm-password" className="sr-only">
               Confirm new password
             </label>
             <input
               id="confirm-password"
+              ref={confirmRef}
               className="field"
+              aria-invalid={errorField === 'confirm' ? true : undefined}
+              aria-describedby={errorField === 'confirm' ? 'password-error' : undefined}
               type="password"
               required
               minLength={8}
@@ -203,7 +254,7 @@ export default function Account() {
               autoComplete="new-password"
             />
             {error && (
-              <p className="text-sm text-magenta" role="alert">
+              <p id="password-error" className="text-sm text-magenta" role="alert">
                 {error}
               </p>
             )}
@@ -235,12 +286,20 @@ export default function Account() {
           )}
           <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Delete account</h2>
           {!confirmingDelete ? (
-            <button type="button" className="btn-ghost w-full" onClick={() => setConfirmingDelete(true)}>
+            <button
+              ref={deleteStartRef}
+              type="button"
+              className="btn-ghost w-full"
+              onClick={() => {
+                focusAfterToggle.current = 'form';
+                setConfirmingDelete(true);
+              }}
+            >
               Delete my account
             </button>
           ) : (
             <form onSubmit={deleteAccount} className="space-y-3">
-              <p className="text-sm text-dim">
+              <p id="delete-warning" className="text-sm text-dim">
                 This permanently deletes your account, your datasets, your mappings and your cognitive profile. It
                 cannot be undone.
               </p>
@@ -249,7 +308,10 @@ export default function Account() {
               </label>
               <input
                 id="delete-password"
+                ref={deletePasswordRef}
                 className="field"
+                aria-invalid={deletePasswordWrong ? true : undefined}
+                aria-describedby={deleteError ? 'delete-warning delete-error' : 'delete-warning'}
                 type="password"
                 required
                 placeholder="Your password"
@@ -258,7 +320,7 @@ export default function Account() {
                 autoComplete="current-password"
               />
               {deleteError && (
-                <p className="text-sm text-magenta" role="alert">
+                <p id="delete-error" className="text-sm text-magenta" role="alert">
                   {deleteError}
                 </p>
               )}
@@ -270,6 +332,8 @@ export default function Account() {
                     setConfirmingDelete(false);
                     setDeletePassword('');
                     setDeleteError(null);
+                    setDeletePasswordWrong(false);
+                    focusAfterToggle.current = 'start';
                   }}
                 >
                   Keep my account
