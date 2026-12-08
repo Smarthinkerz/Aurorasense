@@ -119,6 +119,15 @@ describe('studio store', () => {
     expect(useStudio.getState().mapping).toBeNull();
   });
 
+  it('shows the rate limit message when scene generation is limited', async () => {
+    const { useStudio } = await load();
+    responder = () => ({ status: 429, body: { error: 'You are generating scenes very quickly. Wait a minute and try again.', code: 'RATE_LIMIT' } });
+    useStudio.setState({ activeDatasetId: 'd1' });
+    await useStudio.getState().generate();
+    expect(useStudio.getState().error).toBe('You are generating scenes very quickly. Wait a minute and try again.');
+    expect(useStudio.getState().generating).toBe(false);
+  });
+
   it('selects the next dataset and clears the scene when the active one is removed', async () => {
     const { useStudio } = await load();
     useStudio.setState({

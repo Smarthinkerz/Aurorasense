@@ -63,6 +63,83 @@ describe('AuthPage accessibility', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/auth/login');
   });
 
+  it('shows the rate limit message after too many failed sign ins', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: 'Too many failed sign in attempts for this email. Wait 15 minutes and try again.', code: 'RATE_LIMIT' }),
+        { status: 429, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrongpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Wait 15 minutes and try again.');
+    expect(alert.textContent).not.toContain('429');
+  });
+
+  it('ties the error to the fields and returns focus to the password', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Invalid email or password.' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    renderAt('/auth');
+    const email = screen.getByLabelText('Email');
+    const password = screen.getByLabelText('Password');
+    expect(email.getAttribute('aria-invalid')).toBeNull();
+    fireEvent.change(email, { target: { value: 'a@example.com' } });
+    fireEvent.change(password, { target: { value: 'wrongpass1' } });
+    fireEvent.submit(email.closest('form')!);
+    const alert = await screen.findByRole('alert');
+    expect(alert.id).toBe('auth-error');
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(email.getAttribute('aria-describedby')).toBe('auth-error');
+    expect(password.getAttribute('aria-describedby')).toContain('auth-error');
+    await waitFor(() => expect(document.activeElement).toBe(password));
+  });
+
+  it('returns focus to the email when an account cannot be created', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'An account with that email already exists.' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    renderAt('/auth?mode=register');
+    const email = screen.getByLabelText('Email');
+    fireEvent.change(email, { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'longenough1' } });
+    fireEvent.submit(email.closest('form')!);
+    await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(email));
+  });
+
+  it('describes the password rule in text that stays after typing', () => {
+    renderAt('/auth?mode=register');
+    const password = screen.getByLabelText('Password');
+    const hint = document.getElementById(password.getAttribute('aria-describedby')!.split(' ')[0])!;
+    expect(hint.textContent).toBe('At least 8 characters.');
+  });
+
+  it('clears the error when switching between sign in and create account', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Invalid email or password.' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrongpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Create account', pressed: false }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('goes to the studio after a successful sign in', async () => {
     fetchMock.mockResolvedValue(
       new Response(

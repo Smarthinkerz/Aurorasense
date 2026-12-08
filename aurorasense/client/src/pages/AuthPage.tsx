@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../lib/api';
 import { useAuth } from '../store';
@@ -11,6 +11,8 @@ export default function AuthPage() {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const setSession = useAuth((s) => s.setSession);
   const navigate = useNavigate();
   const location = useLocation() as { state?: { from?: string } };
@@ -28,6 +30,10 @@ export default function AuthPage() {
       navigate(mode === 'register' ? '/onboarding' : (location.state?.from ?? '/studio'), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
+      // The submit button is disabled while busy, which drops focus. Put it back where the
+      // person most likely needs to correct something: the password to retry a sign in,
+      // the email when an account could not be created.
+      (mode === 'login' ? passwordRef : emailRef).current?.focus();
     } finally {
       setBusy(false);
     }
@@ -46,7 +52,10 @@ export default function AuthPage() {
               <button
                 key={m}
                 type="button"
-                onClick={() => setMode(m)}
+                onClick={() => {
+                  setMode(m);
+                  setError(null);
+                }}
                 aria-pressed={mode === m}
                 className={`rounded-full py-1.5 transition-colors ${mode === m ? 'bg-panel-2 text-ink' : 'text-dim'}`}
               >
@@ -76,6 +85,9 @@ export default function AuthPage() {
             </label>
             <input
               id="auth-email"
+              ref={emailRef}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'auth-error' : undefined}
               className="field"
               type="email"
               required
@@ -89,6 +101,9 @@ export default function AuthPage() {
             </label>
             <input
               id="auth-password"
+              ref={passwordRef}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'auth-password-hint auth-error' : 'auth-password-hint'}
               className="field"
               type="password"
               required
@@ -98,8 +113,11 @@ export default function AuthPage() {
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
             />
+            <p id="auth-password-hint" className={mode === 'register' ? 'text-xs text-dim' : 'sr-only'}>
+              At least 8 characters.
+            </p>
             {error && (
-              <p className="text-sm text-magenta" role="alert">
+              <p id="auth-error" className="text-sm text-magenta" role="alert">
                 {error}
               </p>
             )}

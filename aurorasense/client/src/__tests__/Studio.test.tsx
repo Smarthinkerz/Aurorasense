@@ -11,9 +11,9 @@ vi.mock('../three/SceneRoot', () => ({
     <canvas data-testid="scene" ref={(c) => c && onCanvasReady(c)} />
   ),
 }));
-const sonic = vi.hoisted(() => ({ playPoint: vi.fn() }));
+const sonic = vi.hoisted(() => ({ playPoint: vi.fn(), playing: false, cursor: null as number | null }));
 vi.mock('../audio/useSonification', () => ({
-  useSonification: () => ({ playing: false, cursor: null, toggle: vi.fn(), playPoint: sonic.playPoint }),
+  useSonification: () => ({ playing: sonic.playing, cursor: sonic.cursor, toggle: vi.fn(), playPoint: sonic.playPoint }),
 }));
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
@@ -518,6 +518,32 @@ describe('Studio', () => {
 
     fireEvent.keyDown(world, { key: 'a' });
     expect(sonic.playPoint).toHaveBeenCalledTimes(5);
+  });
+
+  it('announces playback once instead of every point label', async () => {
+    route(baseHandlers);
+    sonic.playing = true;
+    sonic.cursor = 11;
+    onTestFinished(() => {
+      sonic.playing = false;
+      sonic.cursor = null;
+    });
+    const mapping = {
+      environment: 'datascape',
+      points: [
+        { id: 10, label: 'North', note: 'C4' },
+        { id: 11, label: 'South', note: 'E4' },
+      ],
+      narrative: 'A calm world.',
+    } as unknown as SynestheticMapping;
+    useStudio.setState({ mapping });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Playing the data.');
+    expect(status.textContent).not.toContain('South');
+    const visible = screen.getByText('playing: South');
+    expect(visible.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('disables the point buttons when there are no points', async () => {
