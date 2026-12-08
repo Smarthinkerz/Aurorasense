@@ -63,6 +63,22 @@ describe('AuthPage accessibility', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/auth/login');
   });
 
+  it('shows the rate limit message after too many failed sign ins', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: 'Too many failed sign in attempts for this email. Wait 15 minutes and try again.', code: 'RATE_LIMIT' }),
+        { status: 429, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    renderAt('/auth');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrongpass1' } });
+    fireEvent.submit(screen.getByLabelText('Email').closest('form')!);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Wait 15 minutes and try again.');
+    expect(alert.textContent).not.toContain('429');
+  });
+
   it('goes to the studio after a successful sign in', async () => {
     fetchMock.mockResolvedValue(
       new Response(

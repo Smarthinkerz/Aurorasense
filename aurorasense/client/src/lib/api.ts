@@ -18,13 +18,23 @@ export class ApiError extends Error {
 
 export const OFFLINE_MESSAGE = 'Could not reach AuroraSense. Check your connection and try again.';
 export const SERVER_DOWN_MESSAGE = 'AuroraSense is not responding right now. Please try again in a moment.';
+export const TOO_MANY_REQUESTS_MESSAGE = 'Too many requests in a short time. Wait a minute and try again.';
+export const TOO_LARGE_MESSAGE = 'That request is too large. Shorten it and try again.';
+
+/** Used only when the server or a proxy answers without a JSON message. */
+function fallbackMessage(status: number): string {
+  if (status >= 500) return SERVER_DOWN_MESSAGE;
+  if (status === 429) return TOO_MANY_REQUESTS_MESSAGE;
+  if (status === 413) return TOO_LARGE_MESSAGE;
+  return `Request failed (${status}).`;
+}
 
 async function handle(res: Response) {
   const isJson = res.headers.get('content-type')?.includes('application/json');
   const body = isJson ? await res.json().catch(() => null) : null;
   if (!res.ok) {
-    const fallback = res.status >= 500 ? SERVER_DOWN_MESSAGE : `Request failed (${res.status}).`;
-    throw new ApiError(res.status, body?.error || fallback, body?.code);
+    const code = body?.code ?? (res.status === 429 ? 'RATE_LIMIT' : undefined);
+    throw new ApiError(res.status, body?.error || fallbackMessage(res.status), code);
   }
   return body;
 }
