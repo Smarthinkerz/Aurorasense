@@ -223,8 +223,34 @@ export default function Studio() {
       socketRef.current = null;
       return;
     }
+    const datasetId = studio.activeDatasetId;
     const socket = io({ auth: { token: tokenStore.get() } });
-    socket.emit('stream:join', studio.activeDatasetId);
+    let wasConnected = false;
+    // Join on every connect so the stream resumes after socket.io reconnects.
+    socket.on('connect', () => {
+      socket.emit('stream:join', datasetId);
+      if (wasConnected) setNotice('Live data reconnected.');
+      wasConnected = true;
+    });
+    socket.on('connect_error', () => {
+      if (!socket.active) {
+        // The server refused the connection, so retrying will not help.
+        setNotice('Your session has ended. Sign in again to use live data.');
+        setLiveOn(false);
+      } else if (!wasConnected) {
+        setNotice('Live data could not connect. Check your connection and try again.');
+        setLiveOn(false);
+      }
+    });
+    socket.on('disconnect', (reason: string) => {
+      if (reason === 'io client disconnect') return;
+      if (reason === 'io server disconnect') {
+        setNotice('Live data stopped. Press Go live to start it again.');
+        setLiveOn(false);
+        return;
+      }
+      setNotice('Live data lost its connection. It will resume when the connection returns.');
+    });
     socket.on('stream:tick', (tick) => studio.setLiveTick(tick));
     socket.on('stream:error', (e: { error: string }) => {
       setNotice(e.error);
@@ -232,7 +258,7 @@ export default function Studio() {
     });
     socketRef.current = socket;
     return () => {
-      socket.emit('stream:leave', studio.activeDatasetId);
+      socket.emit('stream:leave', datasetId);
       socket.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -661,4 +661,101 @@ describe('Studio', () => {
       expect(screen.getByTestId('data-drop-zone').textContent).toContain('or drop a file here');
     });
   });
+
+  describe('live data connection', () => {
+    type Handler = (...args: unknown[]) => void;
+    function fakeSocket() {
+      const handlers = new Map<string, Handler[]>();
+      const sock = {
+        active: true,
+        emitted: [] as unknown[][],
+        on(name: string, h: Handler) {
+          handlers.set(name, [...(handlers.get(name) ?? []), h]);
+          return sock;
+        },
+        emit(...args: unknown[]) {
+          sock.emitted.push(args);
+          return sock;
+        },
+        disconnect: vi.fn(),
+        fire(name: string, ...args: unknown[]) {
+          act(() => {
+            for (const h of handlers.get(name) ?? []) h(...args);
+          });
+        },
+      };
+      return sock;
+    }
+
+    async function goLive() {
+      route(baseHandlers);
+      useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'pro' } });
+      const sock = fakeSocket();
+      const { io } = await import('socket.io-client');
+      vi.mocked(io).mockReset().mockReturnValue(sock as never);
+      const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+      renderStudio();
+      await screen.findByRole('button', { name: 'Delete sales.csv' });
+      act(() => useStudio.setState({ mapping, activeDatasetId: 'd1' }));
+      await screen.findByTestId('scene');
+      fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
+      expect(io).toHaveBeenCalledTimes(1);
+      return sock;
+    }
+
+    it('joins the stream on connect and again after an automatic reconnect', async () => {
+      const sock = await goLive();
+      expect(sock.emitted).toEqual([]);
+      sock.fire('connect');
+      expect(sock.emitted).toEqual([['stream:join', 'd1']]);
+
+      sock.fire('disconnect', 'transport close');
+      expect(screen.getByRole('status').textContent).toBe(
+        'Live data lost its connection. It will resume when the connection returns.',
+      );
+      expect(screen.getByRole('button', { name: 'Live on' })).toBeTruthy();
+
+      sock.fire('connect');
+      expect(sock.emitted).toEqual([
+        ['stream:join', 'd1'],
+        ['stream:join', 'd1'],
+      ]);
+      expect(screen.getByRole('status').textContent).toBe('Live data reconnected.');
+    });
+
+    it('turns live off with a plain message when the first connection fails', async () => {
+      const sock = await goLive();
+      sock.fire('connect_error', new Error('xhr poll error'));
+      expect(screen.getByRole('status').textContent).toBe(
+        'Live data could not connect. Check your connection and try again.',
+      );
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+    });
+
+    it('asks the user to sign in again when the server refuses the connection', async () => {
+      const sock = await goLive();
+      sock.fire('connect');
+      sock.active = false;
+      sock.fire('connect_error', new Error('unauthorized'));
+      expect(screen.getByRole('status').textContent).toBe('Your session has ended. Sign in again to use live data.');
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+    });
+
+    it('turns live off when the server ends the stream', async () => {
+      const sock = await goLive();
+      sock.fire('connect');
+      sock.fire('disconnect', 'io server disconnect');
+      expect(screen.getByRole('status').textContent).toBe('Live data stopped. Press Go live to start it again.');
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+    });
+
+    it('shows the server message and turns live off on a stream error', async () => {
+      const sock = await goLive();
+      sock.fire('connect');
+      sock.fire('stream:error', { error: 'This dataset was deleted, so its live data stopped.' });
+      expect(screen.getByRole('status').textContent).toBe('This dataset was deleted, so its live data stopped.');
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+      expect(sock.disconnect).toHaveBeenCalled();
+    });
+  });
 });
