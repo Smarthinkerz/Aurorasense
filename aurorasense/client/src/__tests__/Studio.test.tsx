@@ -163,6 +163,42 @@ describe('Studio', () => {
     await waitFor(() => expect(status.textContent).toContain('the first 50 rows were kept'));
   });
 
+  it.each([
+    [2, 'The other sheet was not read.'],
+    [4, 'The other 3 sheets were not read.'],
+  ])('says only the first sheet of a workbook with %i sheets was read', async (count, skipped) => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () =>
+        json({ dataset: { ...dataset, id: 'd4', name: 'Budget', rowCount: 12 }, truncated: false, sheets: { read: 'Q1', count } }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['PK'], 'Budget.xlsx')] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        `"Budget" parsed: 12 rows. Only the first sheet, "Q1", was read. ${skipped} To use another sheet, move it to the first position in Excel or export it as CSV.`,
+      ),
+    );
+    expect(status.textContent).not.toMatch(/[\u2013\u2014]| - /);
+  });
+
+  it('adds no sheet note for a workbook with one sheet', async () => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () =>
+        json({ dataset: { ...dataset, id: 'd5', name: 'Single', rowCount: 3 }, truncated: false, sheets: { read: 'Sheet1', count: 1 } }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['PK'], 'Single.xlsx')] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status.textContent).toBe('"Single" parsed: 3 rows.'));
+  });
+
   it('groups thousands in the trimmed upload message', async () => {
     route({
       ...baseHandlers,

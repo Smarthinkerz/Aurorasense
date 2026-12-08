@@ -60,6 +60,18 @@ describe('readXlsx', () => {
     ]);
   });
 
+  it('reports the sheet it read and how many sheets a person can see', () => {
+    const read = readXlsx(build(BASIC), 100);
+    expect(read).toMatchObject({ sheetName: 'Data', visibleSheetCount: 2 });
+
+    const hiddenOther = WORKBOOK.replace('<sheet name="Other" sheetId="2" r:id="rId8"/>', '<sheet name="Other" sheetId="2" state="hidden" r:id="rId8"/>');
+    const oneVisible = readXlsx(build(BASIC, { 'xl/workbook.xml': strToU8(hiddenOther) }), 100);
+    expect(oneVisible).toMatchObject({ sheetName: 'Data', visibleSheetCount: 1 });
+
+    const escapedName = WORKBOOK.replace('name="Data"', 'name="Q1 &amp; Q2"');
+    expect(readXlsx(build(BASIC, { 'xl/workbook.xml': strToU8(escapedName) }), 100).sheetName).toBe('Q1 & Q2');
+  });
+
   it('names blank and repeated headers and keeps columns in place across gaps', () => {
     const xml = sheet(`
 <row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c><c r="C1" t="inlineStr"><is><t>x</t></is></c></row>
@@ -134,6 +146,20 @@ describe('POST /api/datasets with an .xlsx file', () => {
     expect(res.body.dataset).toMatchObject({ name: 'Q1 sales', sourceType: 'xlsx', rowCount: 3 });
     const kinds = Object.fromEntries((res.body.dataset.columns as { name: string; kind: string }[]).map((c) => [c.name, c.kind]));
     expect(kinds).toEqual({ Month: 'datetime', Region: 'categorical', Revenue: 'numeric', Active: 'categorical' });
+  });
+
+  it('tells the app which sheet was read when a workbook has several', async () => {
+    const t = await token();
+    const res = await request(app).post('/api/datasets').set('Authorization', `Bearer ${t}`).attach('file', build(BASIC), 'two sheets.xlsx');
+    expect(res.status).toBe(201);
+    expect(res.body.sheets).toEqual({ read: 'Data', count: 2 });
+
+    const csv = await request(app)
+      .post('/api/datasets')
+      .set('Authorization', `Bearer ${t}`)
+      .send({ name: 'Plain', sourceType: 'csv', content: 'a,b\n1,2\n' });
+    expect(csv.status).toBe(201);
+    expect(csv.body.sheets).toBeUndefined();
   });
 
   it('answers an unreadable workbook with a plain 422 and does not use an upload', async () => {
