@@ -227,6 +227,8 @@ describe('Studio', () => {
     const uploadButton = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
     expect(uploadButton.disabled).toBe(false);
     expect(useStudio.getState().activeDatasetId).not.toBe('d2');
+    // Focus comes back to the upload button, which was disabled while parsing.
+    await waitFor(() => expect(document.activeElement).toBe(uploadButton));
   });
 
   function dropData(files: File[], types = ['Files']) {
@@ -594,7 +596,12 @@ describe('Studio', () => {
 
     // Empty input never reaches the server.
     fireEvent.submit(form);
-    expect(screen.getByRole('status').textContent).toBe('Paste some data first.');
+    const empty = within(form).getByRole('alert');
+    expect(empty.textContent).toBe('Paste some data first.');
+    const data = within(form).getByLabelText('Data');
+    expect(data.getAttribute('aria-invalid')).toBe('true');
+    expect(data.getAttribute('aria-describedby')).toBe(`paste-hint ${empty.id}`);
+    expect(document.activeElement).toBe(data);
     expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'POST' && String(i?.body).includes('content'))).toBe(false);
 
     fireEvent.change(within(form).getByLabelText('Data'), { target: { value: 'month,revenue\nJan,120\nFeb,95' } });
@@ -603,6 +610,7 @@ describe('Studio', () => {
     fireEvent.submit(form);
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('"Q1" parsed: 2 rows.'));
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(sent).toEqual({ content: 'month,revenue\nJan,120\nFeb,95', sourceType: 'csv', name: 'Q1' });
     expect(screen.queryByRole('form', { name: 'Paste data' })).toBeNull();
     expect(useStudio.getState().activeDatasetId).toBe('d3');
@@ -620,13 +628,24 @@ describe('Studio', () => {
     fireEvent.change(within(form).getByLabelText('Format'), { target: { value: 'json' } });
     fireEvent.change(within(form).getByLabelText('Data'), { target: { value: 'x' } });
     fireEvent.submit(form);
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe('That content looks binary. Paste CSV, JSON or plain text.'),
-    );
+    const alert = await within(form).findByRole('alert');
+    expect(alert.textContent).toBe('That content looks binary. Paste CSV, JSON or plain text.');
+    // Read once, inside the panel: the status line below does not repeat it.
+    expect(screen.getByRole('status').textContent).not.toMatch(/looks binary/);
+    const data = within(form).getByLabelText('Data');
+    expect(data.getAttribute('aria-invalid')).toBe('true');
+    expect(data.getAttribute('aria-describedby')).toBe('paste-hint paste-error');
+    await waitFor(() => expect(document.activeElement).toBe(data));
     expect(screen.getByRole('form', { name: 'Paste data' })).toBeTruthy();
 
     fireEvent.keyDown(within(form).getByLabelText('Data'), { key: 'Escape' });
     expect(screen.queryByRole('form', { name: 'Paste data' })).toBeNull();
+
+    // Opening the panel again starts clean.
+    fireEvent.click(screen.getByRole('button', { name: 'Or paste data' }));
+    const reopened = screen.getByRole('form', { name: 'Paste data' });
+    expect(within(reopened).queryByRole('alert')).toBeNull();
+    expect(within(reopened).getByLabelText('Data').getAttribute('aria-invalid')).toBeNull();
   });
 
   it('names the controls without reading the icon glyphs and marks the active environment', async () => {

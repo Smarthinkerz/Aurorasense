@@ -208,6 +208,89 @@ describe('Account page', () => {
   });
 });
 
+describe('Account page accessibility', () => {
+  it('describes the new password rule as lasting text, not only a placeholder', () => {
+    renderAccount();
+    const next = screen.getByLabelText('New password');
+    expect(next.getAttribute('aria-describedby')).toBe('new-password-hint');
+    expect(document.getElementById('new-password-hint')!.textContent).toBe('Use at least 8 characters.');
+    expect(next.getAttribute('placeholder')).toBe('New password');
+  });
+
+  it('ties a mismatch to the confirm field and moves focus there', async () => {
+    renderAccount();
+    fill('password123', 'newpassword1', 'newpassword2');
+    const alert = await screen.findByRole('alert');
+    const confirm = screen.getByLabelText('Confirm new password');
+    expect(confirm.getAttribute('aria-invalid')).toBe('true');
+    expect(confirm.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(document.activeElement).toBe(confirm);
+    expect(screen.getByLabelText('Current password').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('ties a wrong current password to that field and moves focus there', async () => {
+    fetchMock.mockResolvedValue(json(401, { error: 'Current password is incorrect.', code: 'WRONG_PASSWORD' }));
+    renderAccount();
+    fill('nope12345', 'newpassword1', 'newpassword1');
+    const alert = await screen.findByRole('alert');
+    const current = screen.getByLabelText('Current password');
+    await vi.waitFor(() => expect(document.activeElement).toBe(current));
+    expect(current.getAttribute('aria-invalid')).toBe('true');
+    expect(current.getAttribute('aria-describedby')).toBe(alert.id);
+  });
+
+  it('ties a reused password to the new password field and keeps its hint', async () => {
+    fetchMock.mockResolvedValue(json(400, { error: 'Choose a new password that differs from the current one.' }));
+    renderAccount();
+    fill('password123', 'password123', 'password123');
+    await screen.findByRole('alert');
+    const next = screen.getByLabelText('New password');
+    await vi.waitFor(() => expect(document.activeElement).toBe(next));
+    expect(next.getAttribute('aria-invalid')).toBe('true');
+    expect(next.getAttribute('aria-describedby')).toBe('new-password-hint password-error');
+  });
+
+  it('moves focus into the delete form and back out when it is closed', async () => {
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    const password = screen.getByLabelText('Password to confirm deletion');
+    expect(document.activeElement).toBe(password);
+    expect(password.getAttribute('aria-describedby')).toBe('delete-warning');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete my account' }));
+  });
+
+  it('marks a wrong delete password invalid, links the error and refocuses the field', async () => {
+    fetchMock.mockResolvedValue(json(401, { error: 'Password is incorrect.', code: 'WRONG_PASSWORD' }));
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    const password = screen.getByLabelText('Password to confirm deletion');
+    fireEvent.change(password, { target: { value: 'wrong-one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Password is incorrect.');
+    expect(password.getAttribute('aria-invalid')).toBe('true');
+    expect(password.getAttribute('aria-describedby')).toBe('delete-warning delete-error');
+    expect(document.activeElement).toBe(password);
+  });
+
+  it('links a refused deletion without marking the password wrong', async () => {
+    fetchMock.mockResolvedValue(
+      json(409, {
+        error: 'Your paid subscription is still active. Cancel it first, then delete your account.',
+        code: 'SUBSCRIPTION_ACTIVE',
+      }),
+    );
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    const password = screen.getByLabelText('Password to confirm deletion');
+    fireEvent.change(password, { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever' }));
+    await screen.findByRole('alert');
+    expect(password.getAttribute('aria-invalid')).toBeNull();
+    expect(password.getAttribute('aria-describedby')).toBe('delete-warning delete-error');
+  });
+});
+
 describe('plan usage wording', () => {
   const now = new Date('2026-12-06T20:00:00Z');
 
