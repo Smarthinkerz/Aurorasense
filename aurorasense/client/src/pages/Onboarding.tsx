@@ -71,7 +71,7 @@ export default function Onboarding() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-6">
+    <main className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-xl">
         <p className="mb-2 text-xs uppercase tracking-[0.3em] text-dim">cognitive profile · {step + 1} / {QUESTIONS.length}</p>
         <div
@@ -92,7 +92,8 @@ export default function Onboarding() {
               type="button"
               disabled={busy}
               onClick={() => choose(i)}
-              className="card block w-full px-5 py-4 text-left text-sm transition-colors hover:border-aurora/60"
+              aria-pressed={answers[step] === i}
+              className={`card block w-full px-5 py-4 text-left text-sm transition-colors hover:border-aurora/60 ${answers[step] === i ? 'border-aurora/60' : ''}`}
             >
               {opt}
             </button>
@@ -100,7 +101,7 @@ export default function Onboarding() {
         </div>
         <div className="mt-6 flex items-center justify-between text-sm text-dim">
           <button type="button" className="disabled:opacity-30" disabled={step === 0 || busy} onClick={() => setStep(step - 1)}>
-            ← Back
+            <span aria-hidden="true">← </span>Back
           </button>
           <button type="button" onClick={() => navigate('/studio')} className="hover:text-ink">
             Skip for now
@@ -112,6 +113,6 @@ export default function Onboarding() {
           rendered in your personal synesthetic language. Retake the quiz any time from the studio.
         </p>
       </div>
-    </div>
+    </main>
   );
 }

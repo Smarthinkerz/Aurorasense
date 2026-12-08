@@ -76,6 +76,22 @@ describe('Onboarding accessibility', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('Could not save your profile.');
   });
+
+  it('has a main landmark', () => {
+    renderOnboarding();
+    expect(screen.getByRole('main')).toBeTruthy();
+  });
+
+  it('shows the earlier answer as pressed after going back', () => {
+    renderOnboarding();
+    const firstOptions = () => screen.getAllByRole('button').filter((b) => !/Back|Skip/.test(b.textContent ?? ''));
+    expect(firstOptions().every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+    fireEvent.click(firstOptions()[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    const options = firstOptions();
+    expect(options[1].getAttribute('aria-pressed')).toBe('true');
+    expect(options[0].getAttribute('aria-pressed')).toBe('false');
+  });
 });
 
 describe('Landing accessibility', () => {
