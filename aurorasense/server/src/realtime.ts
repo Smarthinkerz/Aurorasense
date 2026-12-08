@@ -40,6 +40,37 @@ export function attachRealtime(server: http.Server) {
     return null;
   }
 
+  /** Join requests allowed per socket in each window; extra requests get a plain error. */
+  const JOIN_LIMIT = 10;
+  const JOIN_WINDOW_MS = 10_000;
+
+  /**
+   * Checks every listener in a dataset room against the database on each tick.
+   * A listener whose account was deleted, whose plan no longer includes live
+   * data, or whose dataset was deleted is told why and removed from the room.
+   * Returns true when at least one listener remains.
+   */
+  function revalidateRoom(datasetId: string): boolean {
+    const roomName = `ds:${datasetId}`;
+    const room = io.sockets.adapter.rooms.get(roomName);
+    if (!room) return false;
+    for (const socketId of [...room]) {
+      const socket = io.sockets.sockets.get(socketId);
+      if (!socket) continue;
+      const user = users.findById(socket.data.userId);
+      let reason: string | null = null;
+      if (!user) reason = 'Your session has ended. Sign in again to use live data.';
+      else if (!tierSpec(user.tier).realtime) reason = 'Real-time streams are a Pro feature.';
+      else if (!datasets.findForUser(datasetId, user.id)) reason = 'This dataset was deleted, so its live data stopped.';
+      if (reason) {
+        socket.emit('stream:error', { error: reason });
+        socket.leave(roomName);
+      }
+    }
+    const remaining = io.sockets.adapter.rooms.get(roomName);
+    return !!remaining && remaining.size > 0;
+  }
+
   /** Stops the simulator for any dataset room that has no listeners left. */
   function stopIdleStreams() {
     for (const [datasetId, timer] of streams) {
@@ -52,8 +83,17 @@ export function attachRealtime(server: http.Server) {
   }
 
   io.on('connection', (socket) => {
+    const joinTimes: number[] = [];
+
     socket.on('stream:join', (payload: unknown) => {
       try {
+        const now = Date.now();
+        while (joinTimes.length > 0 && now - joinTimes[0] > JOIN_WINDOW_MS) joinTimes.shift();
+        if (joinTimes.length >= JOIN_LIMIT) {
+          socket.emit('stream:error', { error: 'Too many live data requests. Wait a few seconds and try again.' });
+          return;
+        }
+        joinTimes.push(now);
         const datasetId = normalizeDatasetId(payload);
         if (!datasetId) {
           socket.emit('stream:error', { error: 'Invalid stream request.' });
@@ -76,6 +116,15 @@ export function attachRealtime(server: http.Server) {
           const numeric = columns.filter((c) => c.kind === 'numeric');
           const state = new Map(numeric.map((c) => [c.name, c.mean ?? 0]));
           const timer = setInterval(() => {
+            try {
+              if (!revalidateRoom(datasetId)) {
+                stopIdleStreams();
+                return;
+              }
+            } catch (err) {
+              console.error('stream revalidation failed', err);
+              return;
+            }
             const tick: Record<string, number> = {};
             for (const c of numeric) {
               const prev = state.get(c.name) ?? 0;
