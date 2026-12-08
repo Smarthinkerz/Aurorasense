@@ -41,7 +41,7 @@ describe('file uploads by type', () => {
 
   it('rejects unsupported extensions with 415 and does not use an upload', async () => {
     const token = await proUser();
-    for (const filename of ['sheet.xlsx', 'photo.png', 'script.exe', 'noextension']) {
+    for (const filename of ['sheet.xls', 'photo.png', 'script.exe', 'noextension']) {
       const res = await sendFile(token, 'a,b\n1,2', filename);
       expect(res.status, filename).toBe(415);
       expect(res.body.code).toBe('FILE_TYPE');

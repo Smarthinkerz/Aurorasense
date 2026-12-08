@@ -177,7 +177,7 @@ describe('Studio', () => {
   });
 
   it.each([
-    [415, 'FILE_TYPE', 'That file type is not supported. Upload a .csv, .json, .txt or .md file.', 'chart.xlsx'],
+    [415, 'FILE_TYPE', 'That file type is not supported. Upload a .csv, .xlsx, .json, .txt or .md file.', 'chart.xlsx'],
     [422, 'BINARY', 'That file looks binary. Export it as CSV or JSON and upload again.', 'data.csv'],
   ])('shows the server message when a file upload is rejected (%i %s)', async (status, code, message, fileName) => {
     route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code }, status) });
@@ -188,7 +188,7 @@ describe('Studio', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(message));
     // The upload control is usable again and the file input is cleared for a retry.
     expect(input.value).toBe('');
-    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
     expect(uploadButton.disabled).toBe(false);
     expect(useStudio.getState().activeDatasetId).not.toBe('d2');
   });
@@ -276,14 +276,14 @@ describe('Studio', () => {
   });
 
   it('shows the server message when a dropped file is rejected', async () => {
-    const message = 'That file type is not supported. Upload a .csv, .json, .txt or .md file.';
+    const message = 'That file type is not supported. Upload a .csv, .xlsx, .json, .txt or .md file.';
     route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code: 'FILE_TYPE' }, 415) });
     renderStudio();
     await screen.findByRole('button', { name: 'Delete sales.csv' });
     const zone = screen.getByTestId('data-drop-zone');
     fireEvent.drop(zone, dropData([new File(['x'], 'chart.xlsx')]));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(message));
-    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
     expect(uploadButton.disabled).toBe(false);
   });
 
@@ -623,7 +623,7 @@ describe('Studio', () => {
       expect(notice.textContent).toMatch(/You have used all your uploads this month\. The count starts over on [A-Z][a-z]+ 1\./);
       expect(notice.textContent).toContain('Your existing datasets still work.');
       expect(notice.textContent).not.toMatch(/[\u2013\u2014]/);
-      const uploadBtn = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+      const uploadBtn = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
       expect(uploadBtn.disabled).toBe(true);
       expect(uploadBtn.getAttribute('aria-describedby')).toBe('upload-limit');
       expect((screen.getByRole('button', { name: 'Or paste data' }) as HTMLButtonElement).disabled).toBe(true);
@@ -657,7 +657,7 @@ describe('Studio', () => {
       renderStudio();
       await screen.findByRole('button', { name: 'Delete sales.csv' });
       expect(screen.queryByTestId('upload-limit')).toBeNull();
-      expect((screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement).disabled).toBe(false);
+      expect((screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement).disabled).toBe(false);
       expect(screen.getByTestId('data-drop-zone').textContent).toContain('or drop a file here');
     });
   });
