@@ -12,6 +12,14 @@ import type { DatasetSummary, EnvironmentId } from '../types';
 
 const FORMAT_LABEL: Record<PasteFormat, string> = { csv: 'CSV', json: 'JSON', text: 'plain text' };
 
+
+/** Workbooks: only the first sheet is read, so say which one and how to use another. */
+function otherSheetsNote(sheetName: string, count: number): string {
+  const others = count - 1;
+  const skipped = others === 1 ? 'The other sheet was not read.' : `The other ${others} sheets were not read.`;
+  return `Only the first sheet, "${sheetName}", was read. ${skipped} To use another sheet, move it to the first position in Excel or export it as CSV.`;
+}
+
 export default function Studio() {
   const { user, hasProfile, logout } = useAuth();
   const studio = useStudio();
@@ -31,14 +39,13 @@ export default function Studio() {
 
   /* ------------------------------ Upload ------------------------------ */
   const announceParsed = useCallback(
-    async (res: { dataset: DatasetSummary; truncated?: boolean }) => {
+    async (res: { dataset: DatasetSummary; truncated?: boolean; sheets?: { read: string; count: number } }) => {
       await studio.loadDatasets();
       studio.selectDataset(res.dataset.id);
-      setNotice(
-        res.truncated
-          ? `"${res.dataset.name}" parsed: the first ${rowLabel(res.dataset.rowCount)} were kept. Larger files are trimmed to this limit.`
-          : `"${res.dataset.name}" parsed: ${rowLabel(res.dataset.rowCount)}.`,
-      );
+      const parsed = res.truncated
+        ? `"${res.dataset.name}" parsed: the first ${rowLabel(res.dataset.rowCount)} were kept. Larger files are trimmed to this limit.`
+        : `"${res.dataset.name}" parsed: ${rowLabel(res.dataset.rowCount)}.`;
+      setNotice(res.sheets && res.sheets.count > 1 ? `${parsed} ${otherSheetsNote(res.sheets.read, res.sheets.count)}` : parsed);
     },
     [studio],
   );

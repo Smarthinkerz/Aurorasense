@@ -94,11 +94,13 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
   let sourceType: string | undefined = body.data.sourceType;
   let name = body.data.name;
   let workbook: ParsedDataset | null = null;
+  let sheets: { read: string; count: number } | undefined;
 
   if (req.file && !sourceType && fileExtension(req.file.originalname) === WORKBOOK_EXTENSION) {
     try {
       const read = readXlsx(req.file.buffer, config.maxStoredRows);
       workbook = { ...analyze(read.records), truncated: read.truncated };
+      sheets = { read: read.sheetName, count: read.visibleSheetCount };
     } catch (err) {
       const message = err instanceof XlsxError ? err.message : 'That workbook could not be read. Export the sheet as CSV and upload that.';
       return res.status(422).json({ error: message, code: 'WORKBOOK' });
@@ -186,6 +188,8 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
         createdAt: dataset.createdAt,
       },
       truncated: parsed.truncated === true,
+      // Workbooks only: which sheet was read and how many a person can see, so the app can say the others were skipped.
+      ...(sheets ? { sheets } : {}),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'The file could not be parsed.';
