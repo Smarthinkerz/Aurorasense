@@ -759,6 +759,30 @@ describe('Studio', () => {
       expect(screen.getByRole('status').textContent).toBe('Live data reconnected.');
     });
 
+    it('announces live on and off politely, shows the pressed state and keeps focus on the toggle', async () => {
+      const sock = await goLive();
+      const toggle = screen.getByRole('button', { name: 'Live on' });
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      toggle.focus();
+      sock.fire('connect');
+      const status = screen.getByRole('status');
+      expect(status.getAttribute('aria-live')).toBe('polite');
+      expect(status.textContent).toBe('Live data on.');
+      expect(document.activeElement).toBe(toggle);
+
+      fireEvent.click(toggle);
+      expect(screen.getByRole('status').textContent).toBe('Live data off.');
+      const off = screen.getByRole('button', { name: 'Go live' });
+      expect(off.getAttribute('aria-pressed')).toBe('false');
+      expect(document.activeElement).toBe(off);
+      expect(sock.disconnect).toHaveBeenCalled();
+    });
+
+    it('shows long status messages in full instead of cutting them off', async () => {
+      await goLive();
+      expect(screen.getByRole('status').className).not.toMatch(/\btruncate\b/);
+    });
+
     it('turns live off with a plain message when the first connection fails', async () => {
       const sock = await goLive();
       sock.fire('connect_error', new Error('xhr poll error'));
