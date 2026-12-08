@@ -17,6 +17,20 @@ import {
   stripeWebhookHandler,
 } from './routes/rest.js';
 
+/** Plain messages for rate limited requests. Sent as JSON so the app can show them. */
+export const RATE_LIMIT_MESSAGES = {
+  api: 'Too many requests. Wait a minute and try again.',
+  auth: 'Too many attempts. Wait 15 minutes and try again.',
+  login: 'Too many failed sign in attempts for this email. Wait 15 minutes and try again.',
+} as const;
+
+/** Failed sign ins allowed per email address in 15 minutes. */
+export const LOGIN_FAILURES_PER_EMAIL = 10;
+
+function rateLimitBody(error: string) {
+  return { error, code: 'RATE_LIMIT' };
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp() {
@@ -40,10 +54,34 @@ export function createApp() {
   app.use(express.json({ limit: '12mb' }));
   app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 
-  const apiLimiter = rateLimit({ windowMs: 60_000, max: 240, standardHeaders: true, legacyHeaders: false });
-  const authLimiter = rateLimit({ windowMs: 15 * 60_000, max: 30, standardHeaders: true, legacyHeaders: false });
+  const apiLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 240,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: rateLimitBody(RATE_LIMIT_MESSAGES.api),
+  });
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: rateLimitBody(RATE_LIMIT_MESSAGES.auth),
+  });
+  // Per account, not per address: stops password guessing spread across many addresses.
+  // Only failed sign ins count, so the owner signing in normally is never blocked by it.
+  const loginPerEmailLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    max: LOGIN_FAILURES_PER_EMAIL,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => `email:${String(req.body?.email ?? '').trim().toLowerCase()}`,
+    skip: (req) => typeof req.body?.email !== 'string' || req.body.email.trim() === '',
+    message: rateLimitBody(RATE_LIMIT_MESSAGES.login),
+  });
   app.use('/api', apiLimiter);
-  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/login', authLimiter, loginPerEmailLimiter);
   app.use('/api/auth/register', authLimiter);
   app.use('/api/auth/password', authLimiter);
   app.use('/api/auth/account', authLimiter);
