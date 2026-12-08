@@ -206,3 +206,77 @@ describe('stream request validation', () => {
     }
   });
 });
+
+describe('stream revalidation', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  async function liveOwner(email: string) {
+    const owner = await makeUserWithDataset(email);
+    users.setSubscription(owner.userId, { tier: 'pro' });
+    const s = open(owner.token);
+    await nextEvent(s, ['connect']);
+    s.emit('stream:join', { datasetId: owner.datasetId });
+    await nextEvent(s, ['stream:tick']);
+    return { ...owner, s };
+  }
+
+  it('stops sending and explains when the dataset is deleted', async () => {
+    const before = realtime.activeStreams();
+    const { token, datasetId, s } = await liveOwner('rt-deleted-ds@test.io');
+    expect(realtime.activeStreams()).toBe(before + 1);
+    const del = await request(app).delete(`/api/datasets/${datasetId}`).set('Authorization', `Bearer ${token}`);
+    expect(del.status).toBeLessThan(300);
+    const evt = await nextEvent(s, ['stream:error']);
+    expect(evt.data).toEqual({ error: 'This dataset was deleted, so its live data stopped.' });
+    await wait(50);
+    expect(realtime.activeStreams()).toBe(before);
+  });
+
+  it('stops sending when the plan no longer includes live data', async () => {
+    const before = realtime.activeStreams();
+    const { userId, s } = await liveOwner('rt-downgrade-live@test.io');
+    users.setSubscription(userId, { tier: 'free' });
+    const evt = await nextEvent(s, ['stream:error']);
+    expect(evt.data).toEqual({ error: 'Real-time streams are a Pro feature.' });
+    await wait(50);
+    expect(realtime.activeStreams()).toBe(before);
+    const ticks: unknown[] = [];
+    s.on('stream:tick', (t) => ticks.push(t));
+    await wait(1200);
+    expect(ticks).toHaveLength(0);
+  });
+
+  it('stops sending when the account no longer exists', async () => {
+    const before = realtime.activeStreams();
+    const { userId, s } = await liveOwner('rt-gone@test.io');
+    const original = users.findById;
+    const spy = vi.spyOn(users, 'findById').mockImplementation((id: string) => (id === userId ? undefined : original(id)));
+    try {
+      const evt = await nextEvent(s, ['stream:error']);
+      expect(evt.data).toEqual({ error: 'Your session has ended. Sign in again to use live data.' });
+    } finally {
+      spy.mockRestore();
+    }
+    await wait(50);
+    expect(realtime.activeStreams()).toBe(before);
+  });
+});
+
+describe('stream join rate limit', () => {
+  it('refuses join requests beyond the limit with a plain message', async () => {
+    const owner = await makeUserWithDataset('rt-flood@test.io');
+    const s = open(owner.token);
+    await nextEvent(s, ['connect']);
+    const errors: unknown[] = [];
+    s.on('stream:error', (e) => errors.push(e));
+    for (let i = 0; i < 12; i++) s.emit('stream:join', { datasetId: owner.datasetId });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(errors).toHaveLength(12);
+    // Free account: the first ten are answered with the plan message, the rest are throttled.
+    expect(errors.slice(0, 10).every((e) => (e as { error: string }).error === 'Real-time streams are a Pro feature.')).toBe(true);
+    expect(errors.slice(10)).toEqual([
+      { error: 'Too many live data requests. Wait a few seconds and try again.' },
+      { error: 'Too many live data requests. Wait a few seconds and try again.' },
+    ]);
+  });
+});
