@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, OFFLINE_MESSAGE, SERVER_DOWN_MESSAGE } from '../lib/api';
+import { api, ApiError, OFFLINE_MESSAGE, SERVER_DOWN_MESSAGE, TOO_LARGE_MESSAGE, TOO_MANY_REQUESTS_MESSAGE } from '../lib/api';
 
 // fetch is replaced for every test; nothing leaves the process.
 const fetchMock = vi.fn();
@@ -68,5 +68,29 @@ describe('api error messages', () => {
   it('returns the parsed body on success', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }));
     await expect(api.get('/health')).resolves.toEqual({ ok: true });
+  });
+
+  it('shows the server rate limit message and code', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Too many failed sign in attempts.', code: 'RATE_LIMIT' }), {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const err = await caught(api.post('/auth/login', {}));
+    expect(err.message).toBe('Too many failed sign in attempts.');
+    expect(err.code).toBe('RATE_LIMIT');
+  });
+
+  it('uses a plain message for a 429 without JSON, such as from a proxy', async () => {
+    fetchMock.mockResolvedValue(new Response('Too Many Requests', { status: 429, headers: { 'content-type': 'text/plain' } }));
+    const err = await caught(api.post('/mappings/generate', {}));
+    expect(err.message).toBe(TOO_MANY_REQUESTS_MESSAGE);
+    expect(err.code).toBe('RATE_LIMIT');
+  });
+
+  it('uses a plain message for a 413 without JSON', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>413</html>', { status: 413, headers: { 'content-type': 'text/html' } }));
+    expect((await caught(api.post('/datasets', {}))).message).toBe(TOO_LARGE_MESSAGE);
   });
 });
