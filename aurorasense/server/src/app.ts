@@ -17,6 +17,12 @@ import {
   stripeWebhookHandler,
 } from './routes/rest.js';
 
+/** Body size cap for every JSON route except dataset uploads. */
+export const JSON_BODY_LIMIT = '100kb';
+/** Pasted data is sent as JSON; leave room above the upload limit for JSON escaping. */
+const DATASET_JSON_LIMIT = '12mb';
+export const REQUEST_TOO_LARGE_MESSAGE = 'That request is too large. Shorten it and try again.';
+
 /** Plain messages for rate limited requests. Sent as JSON so the app can show them. */
 export const RATE_LIMIT_MESSAGES = {
   api: 'Too many requests. Wait a minute and try again.',
@@ -51,8 +57,12 @@ export function createApp() {
     res.status(result.status).json(result.body);
   });
 
-  app.use(express.json({ limit: '12mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '12mb' }));
+  // Pasted datasets arrive as JSON, so only the datasets route takes large bodies. Every other
+  // route (sign in, register, profile, analytics) is capped small so a stranger cannot make the
+  // server parse megabytes of JSON per request. A body parsed here is skipped by the parser below.
+  app.use('/api/datasets', express.json({ limit: DATASET_JSON_LIMIT }));
+  app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(express.urlencoded({ extended: true, limit: JSON_BODY_LIMIT }));
 
   const apiLimiter = rateLimit({
     windowMs: 60_000,
@@ -108,11 +118,14 @@ export function createApp() {
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
 
   // Central error handler
-  app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((err: Error & { status?: number }, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const status = err.status || (err.message?.includes('File too large') ? 413 : 500);
+    const isUpload = req.originalUrl.startsWith('/api/datasets');
     const message =
       status === 413
-        ? `That file is larger than the ${uploadLimitLabel()} upload limit.`
+        ? isUpload
+          ? `That file is larger than the ${uploadLimitLabel()} upload limit.`
+          : REQUEST_TOO_LARGE_MESSAGE
         : config.nodeEnv === 'production'
           ? 'Something went wrong. Try again.'
           : err.message;
