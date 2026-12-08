@@ -1,4 +1,5 @@
 import { Router, raw } from 'express';
+import rateLimit from 'express-rate-limit';
 import Stripe from 'stripe';
 import { z } from 'zod';
 import { SYSTEM_EVENT_PREFIX, datasets, events, mappings, profiles, users } from '../db.js';
@@ -29,7 +30,21 @@ mappingsRouter.get('/environments', (req, res) => {
   });
 });
 
-mappingsRouter.post('/generate', async (req, res) => {
+/** Scene generations allowed per account per minute. Each one may call the paid narration service and stores a row. */
+export const MAPPINGS_PER_MINUTE = 20;
+export const MAPPING_RATE_MESSAGE = 'You are generating scenes very quickly. Wait a minute and try again.';
+
+// Keyed by account (requireAuth ran above), so one account cannot spread the load across addresses.
+const generateLimiter = rateLimit({
+  windowMs: 60_000,
+  max: MAPPINGS_PER_MINUTE,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user!.id}`,
+  message: { error: MAPPING_RATE_MESSAGE, code: 'RATE_LIMIT' },
+});
+
+mappingsRouter.post('/generate', generateLimiter, async (req, res) => {
   const body = z
     .object({
       datasetId: z.string({ error: 'Choose a dataset first.' }).min(1, 'Choose a dataset first.'),
