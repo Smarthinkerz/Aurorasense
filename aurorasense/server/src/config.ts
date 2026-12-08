@@ -22,3 +22,9 @@ if (!process.env.JWT_SECRET && config.nodeEnv === 'production') {
   // Fail loud in production rather than silently using an ephemeral secret.
   throw new Error('JWT_SECRET must be set in production.');
 }
+
+/** The upload size limit in words, for example "10 MB". */
+export function uploadLimitLabel(bytes: number = config.maxUploadBytes): string {
+  const mb = bytes / (1024 * 1024);
+  return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+}

@@ -29,6 +29,44 @@ describe('request validation', () => {
     expect(typeof res.body.error).toBe('string');
   });
 
+  it('names the missing field in plain words instead of a schema error', async () => {
+    const noEmail = await request(app).post('/api/auth/login').send({ password: 'password123' });
+    expect(noEmail.status).toBe(400);
+    expect(noEmail.body.error).toBe('Enter your email address.');
+
+    const noPassword = await request(app).post('/api/auth/login').send({ email: 'x@test.io' });
+    expect(noPassword.status).toBe(400);
+    expect(noPassword.body.error).toBe('Enter your password.');
+  });
+
+  it('returns a friendly message for a name over 80 characters', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: 'long-name@test.io', password: 'password123', name: 'a'.repeat(81) });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Keep your name to 80 characters or fewer.');
+  });
+
+  it('trims spaces around the email and name before saving', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: '  Trim-Me@Test.io ', password: 'password123', name: '  Dana  ' });
+    expect(res.status).toBe(201);
+    expect(res.body.user.email).toBe('trim-me@test.io');
+    expect(res.body.user.name).toBe('Dana');
+
+    const login = await request(app).post('/api/auth/login').send({ email: 'trim-me@test.io ', password: 'password123' });
+    expect(login.status).toBe(200);
+  });
+
+  it('falls back to the email name when the name is only spaces', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ email: 'blank-name@test.io', password: 'password123', name: '   ' });
+    expect(res.status).toBe(201);
+    expect(res.body.user.name).toBe('blank-name');
+  });
+
   it('accepts analytics events with an object payload and rejects non object payloads', async () => {
     const token = await makeUser('validation-analytics@test.io');
     const ok = await request(app)

@@ -1,8 +1,29 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, tokenStore } from '../lib/api';
 import { useAuth } from '../store';
 import { hardNavigate } from '../lib/navigation';
+import { nextResetLabel } from '../lib/format';
+import type { TierSpec } from '../types';
+
+interface PlanUsage {
+  tier: TierSpec;
+  uploadsRemaining: number | null;
+}
+
+export { nextResetLabel };
+
+/** One plain sentence about this month's uploads for the plan. */
+export function usageSentence({ tier, uploadsRemaining }: PlanUsage, now: Date = new Date()): string {
+  if (tier.uploadsPerMonth === null || uploadsRemaining === null) {
+    return `Your ${tier.label} plan includes unlimited uploads.`;
+  }
+  const limit = tier.uploadsPerMonth;
+  const left = Math.max(0, Math.min(limit, uploadsRemaining));
+  const used = limit - left;
+  const uploads = limit === 1 ? 'upload' : 'uploads';
+  return `You have used ${used} of ${limit} ${uploads} this month, ${left} left. The count starts over on ${nextResetLabel(now)}.`;
+}
 
 export default function Account() {
   const user = useAuth((s) => s.user);
@@ -17,6 +38,51 @@ export default function Account() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [usage, setUsage] = useState<PlanUsage | null>(null);
+  const [usageError, setUsageError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get('/datasets')
+      .then((res) => {
+        if (!cancelled && res?.tier) setUsage({ tier: res.tier, uploadsRemaining: res.uploadsRemaining ?? null });
+      })
+      .catch(() => {
+        if (!cancelled) setUsageError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exported, setExported] = useState(false);
+
+  async function downloadData() {
+    setExportError(null);
+    setExported(false);
+    setExporting(true);
+    try {
+      const data = await api.get('/auth/export');
+      const day = typeof data?.exportedAt === 'string' ? data.exportedAt.slice(0, 10) : 'data';
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aurorasense-export-${day}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExported(true);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function deleteAccount(e: FormEvent) {
     e.preventDefault();
@@ -70,6 +136,27 @@ export default function Account() {
               Signed in as {user.email} on the {user.tier} plan.
             </p>
           )}
+          <h2 className="mb-3 text-sm uppercase tracking-wider text-dim">Plan</h2>
+          <div className="mb-8 text-sm" aria-live="polite">
+            {usage ? (
+              <>
+                <p>{usageSentence(usage)}</p>
+                {usage.uploadsRemaining !== null && (
+                  <p className="mt-2 text-dim">
+                    Want more?{' '}
+                    <Link to="/studio" className="text-aurora hover:text-ink">
+                      Upgrade to Pro in the studio
+                    </Link>{' '}
+                    for unlimited uploads.
+                  </p>
+                )}
+              </>
+            ) : usageError ? (
+              <p className="text-dim">Your plan usage could not be loaded right now.</p>
+            ) : (
+              <p className="text-dim">Loading your plan usage…</p>
+            )}
+          </div>
           <h2 className="mb-3 text-sm uppercase tracking-wider text-dim">Change password</h2>
           <form onSubmit={submit} className="space-y-3">
             <label htmlFor="current-password" className="sr-only">
@@ -129,6 +216,23 @@ export default function Account() {
               {busy ? 'One moment…' : 'Change password'}
             </button>
           </form>
+          <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Your data</h2>
+          <p className="mb-3 text-sm text-dim">
+            Download a copy of your account details, datasets, mappings and cognitive profile as a JSON file.
+          </p>
+          <button type="button" className="btn-ghost w-full" onClick={downloadData} disabled={exporting}>
+            {exporting ? 'Preparing your file…' : 'Download my data'}
+          </button>
+          {exportError && (
+            <p className="mt-3 text-sm text-magenta" role="alert">
+              {exportError}
+            </p>
+          )}
+          {exported && (
+            <p className="mt-3 text-sm text-aurora" role="status">
+              Your data was downloaded.
+            </p>
+          )}
           <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Delete account</h2>
           {!confirmingDelete ? (
             <button type="button" className="btn-ghost w-full" onClick={() => setConfirmingDelete(true)}>

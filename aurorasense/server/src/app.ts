@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { config } from './config.js';
+import { config, uploadLimitLabel } from './config.js';
 import { authRouter } from './routes/auth.js';
 import { datasetsRouter } from './routes/datasets.js';
 import {
@@ -47,6 +47,7 @@ export function createApp() {
   app.use('/api/auth/register', authLimiter);
   app.use('/api/auth/password', authLimiter);
   app.use('/api/auth/account', authLimiter);
+  app.use('/api/auth/export', authLimiter);
 
   app.get('/api/health', (_req, res) =>
     res.json({ ok: true, service: 'aurorasense', version: '1.0.0', time: new Date().toISOString() }),
@@ -73,7 +74,7 @@ export function createApp() {
     const status = err.status || (err.message?.includes('File too large') ? 413 : 500);
     const message =
       status === 413
-        ? 'That file is larger than the 10 MB upload limit.'
+        ? `That file is larger than the ${uploadLimitLabel()} upload limit.`
         : config.nodeEnv === 'production'
           ? 'Something went wrong. Try again.'
           : err.message;

@@ -177,7 +177,7 @@ describe('Studio', () => {
   });
 
   it.each([
-    [415, 'FILE_TYPE', 'That file type is not supported. Upload a .csv, .json, .txt or .md file.', 'chart.xlsx'],
+    [415, 'FILE_TYPE', 'That file type is not supported. Upload a .csv, .xlsx, .json, .txt or .md file.', 'chart.xlsx'],
     [422, 'BINARY', 'That file looks binary. Export it as CSV or JSON and upload again.', 'data.csv'],
   ])('shows the server message when a file upload is rejected (%i %s)', async (status, code, message, fileName) => {
     route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code }, status) });
@@ -188,7 +188,7 @@ describe('Studio', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(message));
     // The upload control is usable again and the file input is cleared for a retry.
     expect(input.value).toBe('');
-    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
     expect(uploadButton.disabled).toBe(false);
     expect(useStudio.getState().activeDatasetId).not.toBe('d2');
   });
@@ -276,14 +276,14 @@ describe('Studio', () => {
   });
 
   it('shows the server message when a dropped file is rejected', async () => {
-    const message = 'That file type is not supported. Upload a .csv, .json, .txt or .md file.';
+    const message = 'That file type is not supported. Upload a .csv, .xlsx, .json, .txt or .md file.';
     route({ ...baseHandlers, 'POST /api/datasets': () => json({ error: message, code: 'FILE_TYPE' }, 415) });
     renderStudio();
     await screen.findByRole('button', { name: 'Delete sales.csv' });
     const zone = screen.getByTestId('data-drop-zone');
     fireEvent.drop(zone, dropData([new File(['x'], 'chart.xlsx')]));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(message));
-    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · JSON · text' }) as HTMLButtonElement;
+    const uploadButton = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
     expect(uploadButton.disabled).toBe(false);
   });
 
@@ -608,5 +608,154 @@ describe('Studio', () => {
     renderStudio();
     expect(await screen.findByRole('link', { name: 'Retune profile' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Take the quiz' })).toBeNull();
+  });
+
+  describe('monthly upload limit', () => {
+    const atLimit = { ...baseHandlers, 'GET /api/datasets': () => json({ datasets: [dataset], uploadsRemaining: 0, tier: null }) };
+    const dropOne = () => ({
+      dataTransfer: { files: [new File(['a,b\n1,2'], 'more.csv', { type: 'text/csv' })], types: ['Files'], dropEffect: 'none' },
+    });
+
+    it('explains the limit before a file is picked and disables upload and paste', async () => {
+      route(atLimit);
+      renderStudio();
+      const notice = await screen.findByTestId('upload-limit');
+      expect(notice.textContent).toMatch(/You have used all your uploads this month\. The count starts over on [A-Z][a-z]+ 1\./);
+      expect(notice.textContent).toContain('Your existing datasets still work.');
+      expect(notice.textContent).not.toMatch(/[\u2013\u2014]/);
+      const uploadBtn = screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement;
+      expect(uploadBtn.disabled).toBe(true);
+      expect(uploadBtn.getAttribute('aria-describedby')).toBe('upload-limit');
+      expect((screen.getByRole('button', { name: 'Or paste data' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(notice).getByRole('button', { name: 'Upgrade to Pro for unlimited uploads' })).toBeTruthy();
+    });
+
+    it('does not send a dropped file once the limit is reached', async () => {
+      route(atLimit);
+      renderStudio();
+      await screen.findByTestId('upload-limit');
+      const zone = screen.getByTestId('data-drop-zone');
+      fireEvent.drop(zone, dropOne());
+      await waitFor(() => expect(screen.getByRole('status').textContent ?? '').toMatch(/used all your uploads/));
+      expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/datasets' && i?.method === 'POST')).toBe(false);
+    });
+
+    it('starts checkout from the limit notice for free users', async () => {
+      const checkout = vi.fn((init?: RequestInit) => json({ url: '/checkout-test', method: init?.method }));
+      route({ ...atLimit, 'POST /api/billing/checkout': checkout });
+      const hrefSet = vi.fn();
+      vi.stubGlobal('location', { ...window.location, set href(v: string) { hrefSet(v); } });
+      renderStudio();
+      const notice = await screen.findByTestId('upload-limit');
+      fireEvent.click(within(notice).getByRole('button', { name: 'Upgrade to Pro for unlimited uploads' }));
+      await waitFor(() => expect(checkout).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(String(checkout.mock.calls[0]?.[0]?.body))).toEqual({ tier: 'pro' });
+    });
+
+    it('shows no limit notice while uploads remain or on unlimited plans', async () => {
+      route({ ...baseHandlers, 'GET /api/datasets': () => json({ datasets: [dataset], uploadsRemaining: null, tier: null }) });
+      renderStudio();
+      await screen.findByRole('button', { name: 'Delete sales.csv' });
+      expect(screen.queryByTestId('upload-limit')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Upload CSV · Excel · JSON · text' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByTestId('data-drop-zone').textContent).toContain('or drop a file here');
+    });
+  });
+
+  describe('live data connection', () => {
+    type Handler = (...args: unknown[]) => void;
+    function fakeSocket() {
+      const handlers = new Map<string, Handler[]>();
+      const sock = {
+        active: true,
+        emitted: [] as unknown[][],
+        on(name: string, h: Handler) {
+          handlers.set(name, [...(handlers.get(name) ?? []), h]);
+          return sock;
+        },
+        emit(...args: unknown[]) {
+          sock.emitted.push(args);
+          return sock;
+        },
+        disconnect: vi.fn(),
+        fire(name: string, ...args: unknown[]) {
+          act(() => {
+            for (const h of handlers.get(name) ?? []) h(...args);
+          });
+        },
+      };
+      return sock;
+    }
+
+    async function goLive() {
+      route(baseHandlers);
+      useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'pro' } });
+      const sock = fakeSocket();
+      const { io } = await import('socket.io-client');
+      vi.mocked(io).mockReset().mockReturnValue(sock as never);
+      const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+      renderStudio();
+      await screen.findByRole('button', { name: 'Delete sales.csv' });
+      act(() => useStudio.setState({ mapping, activeDatasetId: 'd1' }));
+      await screen.findByTestId('scene');
+      fireEvent.click(screen.getByRole('button', { name: 'Go live' }));
+      expect(io).toHaveBeenCalledTimes(1);
+      return sock;
+    }
+
+    it('joins the stream on connect and again after an automatic reconnect', async () => {
+      const sock = await goLive();
+      expect(sock.emitted).toEqual([]);
+      sock.fire('connect');
+      expect(sock.emitted).toEqual([['stream:join', 'd1']]);
+
+      sock.fire('disconnect', 'transport close');
+      expect(screen.getByRole('status').textContent).toBe(
+        'Live data lost its connection. It will resume when the connection returns.',
+      );
+      expect(screen.getByRole('button', { name: 'Live on' })).toBeTruthy();
+
+      sock.fire('connect');
+      expect(sock.emitted).toEqual([
+        ['stream:join', 'd1'],
+        ['stream:join', 'd1'],
+      ]);
+      expect(screen.getByRole('status').textContent).toBe('Live data reconnected.');
+    });
+
+    it('turns live off with a plain message when the first connection fails', async () => {
+      const sock = await goLive();
+      sock.fire('connect_error', new Error('xhr poll error'));
+      expect(screen.getByRole('status').textContent).toBe(
+        'Live data could not connect. Check your connection and try again.',
+      );
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+    });
+
+    it('asks the user to sign in again when the server refuses the connection', async () => {
+      const sock = await goLive();
+      sock.fire('connect');
+      sock.active = false;
+      sock.fire('connect_error', new Error('unauthorized'));
+      expect(screen.getByRole('status').textContent).toBe('Your session has ended. Sign in again to use live data.');
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+    });
+
+    it('turns live off when the server ends the stream', async () => {
+      const sock = await goLive();
+      sock.fire('connect');
+      sock.fire('disconnect', 'io server disconnect');
+      expect(screen.getByRole('status').textContent).toBe('Live data stopped. Press Go live to start it again.');
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+    });
+
+    it('shows the server message and turns live off on a stream error', async () => {
+      const sock = await goLive();
+      sock.fire('connect');
+      sock.fire('stream:error', { error: 'This dataset was deleted, so its live data stopped.' });
+      expect(screen.getByRole('status').textContent).toBe('This dataset was deleted, so its live data stopped.');
+      expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
+      expect(sock.disconnect).toHaveBeenCalled();
+    });
   });
 });

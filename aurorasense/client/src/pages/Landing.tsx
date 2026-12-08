@@ -75,7 +75,7 @@ export default function Landing() {
               <br className="hidden sm:block" /> and a sound.
             </h1>
             <p className="mx-auto mt-6 max-w-xl text-dim">
-              AuroraSense converts spreadsheets, JSON, and text into navigable 3D worlds with personalized color
+              AuroraSense converts CSV files, Excel workbooks, cells pasted from a spreadsheet, JSON, and plain text into navigable 3D worlds with personalized color
               and music, so patterns surface before you ask for them. The ribbon above is shaped by a small sample
               series. Yours is next.
             </p>

@@ -2,15 +2,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import Account from '../pages/Account';
+import Account, { nextResetLabel, usageSentence } from '../pages/Account';
 import { useAuth } from '../store';
 import { tokenStore } from '../lib/api';
 import { hardNavigate } from '../lib/navigation';
 
 vi.mock('../lib/navigation', () => ({ hardNavigate: vi.fn() }));
 
-// Every request is answered here; nothing leaves the process.
+// Every request is answered here; nothing leaves the process. The plan usage
+// request made on load goes to usageMock so fetchMock only sees form actions.
 const fetchMock = vi.fn();
+const usageMock = vi.fn();
+
+const PRO = {
+  name: 'pro',
+  label: 'Pro',
+  monthlyPriceUsd: 49,
+  uploadsPerMonth: null,
+  environments: 'all',
+  realtime: true,
+  export4k: true,
+  collaboration: false,
+  apiAccess: false,
+};
+const FREE = { ...PRO, name: 'free', label: 'Free', monthlyPriceUsd: 0, uploadsPerMonth: 3, realtime: false, export4k: false };
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -18,8 +33,12 @@ function json(status: number, body: unknown) {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  usageMock.mockReset();
+  usageMock.mockImplementation(async () => json(200, { datasets: [], uploadsRemaining: null, tier: PRO }));
   vi.mocked(hardNavigate).mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url === '/api/datasets' ? usageMock(url, init) : fetchMock(url, init),
+  );
   tokenStore.set('old-token');
   useAuth.setState({ user: { id: 'u1', email: 'me@example.com', name: 'Me', tier: 'pro' } as never, ready: true });
 });
@@ -131,5 +150,83 @@ describe('Account page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep my account' }));
     expect(screen.queryByLabelText('Password to confirm deletion')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('downloads the account data as a JSON file', async () => {
+    fetchMock.mockResolvedValue(json(200, { format: 'aurorasense-export', exportedAt: '2026-12-06T13:00:00.000Z' }));
+    const createUrl = vi.fn(() => 'blob:export');
+    const revokeUrl = vi.fn();
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = createUrl;
+    URL.revokeObjectURL = revokeUrl;
+    const clicked: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download);
+    });
+
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Download my data' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Your data was downloaded.');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/auth/export');
+    expect(init.headers.Authorization).toBe('Bearer old-token');
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    expect(clicked).toEqual(['aurorasense-export-2026-12-06.json']);
+    click.mockRestore();
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+  });
+
+  it('explains when the download fails', async () => {
+    fetchMock.mockResolvedValue(json(401, { error: 'Session expired. Sign in again.' }));
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Download my data' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Session expired. Sign in again.');
+    expect(screen.getByRole('button', { name: 'Download my data' })).toBeTruthy();
+  });
+
+  it('shows unlimited uploads for a paid plan', async () => {
+    renderAccount();
+    expect(await screen.findByText('Your Pro plan includes unlimited uploads.')).toBeTruthy();
+    expect(screen.queryByText(/Upgrade to Pro in the studio/)).toBeNull();
+    const [, init] = usageMock.mock.calls[0];
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer old-token');
+  });
+
+  it('shows how many free uploads are used and left, with a way to upgrade', async () => {
+    usageMock.mockImplementation(async () => json(200, { datasets: [], uploadsRemaining: 1, tier: FREE }));
+    renderAccount();
+    expect(await screen.findByText(/You have used 2 of 3 uploads this month, 1 left\./)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Upgrade to Pro in the studio' }).getAttribute('href')).toBe('/studio');
+  });
+
+  it('says so when plan usage cannot be loaded, and the rest of the page still works', async () => {
+    usageMock.mockImplementation(async () => json(500, { error: 'Server error.' }));
+    renderAccount();
+    expect(await screen.findByText('Your plan usage could not be loaded right now.')).toBeTruthy();
+    expect(screen.getByLabelText('Current password')).toBeTruthy();
+  });
+});
+
+describe('plan usage wording', () => {
+  const now = new Date('2026-12-06T20:00:00Z');
+
+  it('names the first of next month as the reset day, across the year end', () => {
+    expect(nextResetLabel(now)).toBe('January 1');
+    expect(nextResetLabel(new Date('2026-03-31T23:59:59Z'))).toBe('April 1');
+  });
+
+  it('counts used uploads from what is left and never goes below zero or above the limit', () => {
+    const free = FREE as never;
+    expect(usageSentence({ tier: free, uploadsRemaining: 3 }, now)).toBe(
+      'You have used 0 of 3 uploads this month, 3 left. The count starts over on January 1.',
+    );
+    expect(usageSentence({ tier: free, uploadsRemaining: 0 }, now)).toBe(
+      'You have used 3 of 3 uploads this month, 0 left. The count starts over on January 1.',
+    );
+    expect(usageSentence({ tier: free, uploadsRemaining: 9 }, now)).toMatch(/used 0 of 3/);
+    expect(usageSentence({ tier: { ...FREE, uploadsPerMonth: 1 } as never, uploadsRemaining: 1 }, now)).toMatch(
+      /used 0 of 1 upload this month/,
+    );
   });
 });

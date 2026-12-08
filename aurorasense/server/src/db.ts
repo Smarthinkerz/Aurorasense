@@ -231,6 +231,70 @@ export const mappings = {
   },
 };
 
+/** Parses a stored JSON column, falling back to the raw text if it is not valid JSON. */
+function parseStored(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Everything stored about one account, in a portable shape. The password
+ * hash and the payment provider identifiers are left out on purpose.
+ */
+export function exportForUser(userId: string) {
+  const user = users.findById(userId);
+  if (!user) return null;
+  const profile = profiles.findByUserId(userId);
+  const datasetRows = db
+    .prepare('SELECT * FROM datasets WHERE userId = ? ORDER BY createdAt ASC')
+    .all(userId) as unknown as DatasetRow[];
+  const mappingsFor = db.prepare(
+    'SELECT id, environment, config, createdAt FROM mappings WHERE datasetId = ? ORDER BY createdAt ASC',
+  );
+  const eventRows = db
+    .prepare('SELECT type, payload, createdAt FROM analytics_events WHERE userId = ? ORDER BY createdAt ASC')
+    .all(userId) as unknown as { type: string; payload: string; createdAt: string }[];
+
+  return {
+    format: 'aurorasense-export',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    account: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      tier: user.tier,
+      hasPaidSubscription: !!user.stripeSubId,
+      createdAt: user.createdAt,
+    },
+    cognitiveProfile: profile
+      ? {
+          learningStyle: profile.learningStyle,
+          answers: parseStored(profile.answers),
+          traits: parseStored(profile.traits),
+          updatedAt: profile.updatedAt,
+        }
+      : null,
+    datasets: datasetRows.map((d) => ({
+      id: d.id,
+      name: d.name,
+      sourceType: d.sourceType,
+      live: !!d.live,
+      rowCount: d.rowCount,
+      createdAt: d.createdAt,
+      columns: parseStored(d.columns),
+      rows: parseStored(d.rows),
+      mappings: (mappingsFor.all(d.id) as unknown as { id: string; environment: string; config: string; createdAt: string }[]).map(
+        (m) => ({ id: m.id, environment: m.environment, createdAt: m.createdAt, config: parseStored(m.config) }),
+      ),
+    })),
+    events: eventRows.map((e) => ({ type: e.type, createdAt: e.createdAt, payload: parseStored(e.payload) })),
+  };
+}
+
 /** Server recorded event types use this prefix; clients may not send them. */
 export const SYSTEM_EVENT_PREFIX = 'system:';
 export const UPLOAD_EVENT = 'system:dataset_upload';

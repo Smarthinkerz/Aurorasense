@@ -1,6 +1,6 @@
 # AuroraSense
 
-**See sounds. Feel numbers.** AuroraSense (built from the SynapSync product spec) turns any dataset — CSV, JSON, pasted text, or live streams — into an immersive, personalized 3D synesthetic experience with generative spatial audio.
+**See sounds. Feel numbers.** AuroraSense (built from the SynapSync product spec) turns a dataset (a CSV or tab separated file, an Excel workbook (.xlsx, first sheet), JSON, plain text, or cells pasted from a spreadsheet) into an immersive, personalized 3D synesthetic experience with generative spatial audio. Pro adds a live mode that animates the scene from a simulated feed built from the dataset's own ranges. Older .xls files and password protected workbooks are not read; save them as .xlsx or CSV.
 
 - **Backend** — Node 22 / Express / TypeScript, JWT auth, tier-gated Stripe billing, Socket.io realtime, deterministic AI mapping engine, optional OpenAI narrative enrichment.
 - **Frontend** — React 18 / TypeScript / Vite, React Three Fiber (5 environments), Tone.js sonification, Zustand, Tailwind v4.
@@ -24,6 +24,8 @@ npm run dev -w client
 ```
 
 Open http://localhost:5173, register, take the 15-question cognitive quiz, upload a CSV (or paste data), and generate a world.
+
+The Account page (`/account`) shows the plan and uploads used this month, changes the password, downloads all of your data as JSON, and deletes the account. Paid plans have to be cancelled before the account can be deleted; there is no in-app billing portal yet.
 
 ### Production build
 
@@ -62,7 +64,7 @@ docker run -p 4000:4000 -e JWT_SECRET=change-me -v aurorasense-data:/app/server/
 |---|---|---|---|
 | Uploads | 3 / month | Unlimited | Unlimited |
 | Environments | DataScape, Geometric | All 5 | All 5 |
-| Realtime streams | — | ✓ | ✓ |
+| Live mode (simulated feed) | — | ✓ | ✓ |
 | Video capture (WebM, or MP4 in Safari) | — | ✓ | ✓ |
 | Collaboration & API access | — | — | Not built yet |
 
@@ -84,12 +86,14 @@ Tier limits are enforced **server-side** (HTTP 402 with machine-readable `code`)
 ```
 server/src/
   db.ts               node:sqlite layer + typed repositories
-  services/           tiers · parser · synesthesia engine
-  routes/             auth · datasets · mappings · profile · billing · analytics
-  index.ts            HTTP + Socket.io realtime stream simulator
+  services/           tiers · parser (delimiter, encoding) · synesthesia engine
+  routes/             auth (register, login, password, export, delete account) · datasets · rest (mappings, profile, billing, analytics)
+  app.ts              Express app, Stripe webhook, SPA fallback
+  realtime.ts         Socket.io live mode simulator
+  index.ts            process entry point
   __tests__/          integration tests (vitest + supertest + socket.io-client)
 client/src/
-  pages/              Landing · Auth · Onboarding quiz · Studio
+  pages/              Landing · Auth · Onboarding quiz · Studio · Account
   three/              SceneRoot + 5 environments (R3F)
   audio/              Tone.js sonification hook
 ```
@@ -97,6 +101,6 @@ client/src/
 ## Deviations from the original spec (honest notes)
 
 - **SQLite instead of PostgreSQL + Prisma.** The build environment blocks Prisma's engine downloads and native compilation, so persistence uses Node's built-in `node:sqlite` behind a small typed repository layer (`server/src/db.ts`). All access goes through that one interface, so swapping to Postgres means reimplementing ~15 repository functions with `pg` — no route or service changes. For a single-node SaaS launch, SQLite in WAL mode is genuinely production-viable; migrate when you need horizontal scaling.
-- **WebXR, TensorFlow.js, and multi-user collaboration are not implemented.** The spec lists them; shipping half-working versions would be worse than omitting them. Collaboration is modeled in the tier system (Enterprise flag) so the billing story is ready. The realtime layer streams a statistically-plausible simulator (random walk seeded by each column's mean/stddev); wiring a real feed means replacing one `setInterval` in `server/src/index.ts`.
+- **WebXR, TensorFlow.js, and multi-user collaboration are not implemented.** The spec lists them; shipping half-working versions would be worse than omitting them. Collaboration is modeled in the tier system (Enterprise flag) so the billing story is ready. The realtime layer streams a statistically-plausible simulator (random walk seeded by each column's mean/stddev); wiring a real feed means replacing the interval timer in `server/src/realtime.ts`.
 - **Export**: PNG snapshot on all tiers; Canvas video recording (WebM, or MP4 where the browser only records MP4, such as Safari) is Pro-gated in the UI and on the free tier the button is marked Pro only; browsers that cannot record get a clear message. 4K offline rendering would need a headless GPU pipeline and is not included.
 - **AI**: personalization is a deterministic, explainable engine (quiz → traits → mapping). OpenAI is an optional enrichment layer, not a dependency — no key, no degradation of core function.

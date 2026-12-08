@@ -50,8 +50,20 @@ describe('customer facing copy', () => {
 
   it('does not advertise features that are not built', () => {
     const landing = stripComments(fs.readFileSync(path.join(root, 'src/pages/Landing.tsx'), 'utf8'));
-    for (const claim of ['4K', 'SSO', 'Multi-user collaboration', 'API access', 'real dataset']) {
+    for (const claim of ['4K', 'SSO', 'Multi-user collaboration', 'API access', 'real dataset', 'live streams', 'live data feed']) {
       expect(landing).not.toContain(claim);
     }
+  });
+
+  it('names only input formats the Studio file picker accepts', () => {
+    const landing = stripComments(fs.readFileSync(path.join(root, 'src/pages/Landing.tsx'), 'utf8'));
+    const studio = fs.readFileSync(path.join(root, 'src/pages/Studio.tsx'), 'utf8');
+    const accept = (studio.match(/type="file" accept="([^"]+)"/) ?? [])[1]?.split(',') ?? [];
+    const formats: Record<string, string> = { 'CSV files': '.csv', 'Excel workbooks': '.xlsx', JSON: '.json', 'plain text': '.txt' };
+    for (const [claim, ext] of Object.entries(formats)) {
+      expect(landing).toContain(claim);
+      expect(accept).toContain(ext);
+    }
+    expect(landing).not.toMatch(/converts spreadsheets/);
   });
 });
