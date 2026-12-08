@@ -163,6 +163,42 @@ describe('Studio', () => {
     await waitFor(() => expect(status.textContent).toContain('the first 50 rows were kept'));
   });
 
+  it.each([
+    [2, 'The other sheet was not read.'],
+    [4, 'The other 3 sheets were not read.'],
+  ])('says only the first sheet of a workbook with %i sheets was read', async (count, skipped) => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () =>
+        json({ dataset: { ...dataset, id: 'd4', name: 'Budget', rowCount: 12 }, truncated: false, sheets: { read: 'Q1', count } }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['PK'], 'Budget.xlsx')] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        `"Budget" parsed: 12 rows. Only the first sheet, "Q1", was read. ${skipped} To use another sheet, move it to the first position in Excel or export it as CSV.`,
+      ),
+    );
+    expect(status.textContent).not.toMatch(/[\u2013\u2014]| - /);
+  });
+
+  it('adds no sheet note for a workbook with one sheet', async () => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () =>
+        json({ dataset: { ...dataset, id: 'd5', name: 'Single', rowCount: 3 }, truncated: false, sheets: { read: 'Sheet1', count: 1 } }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['PK'], 'Single.xlsx')] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status.textContent).toBe('"Single" parsed: 3 rows.'));
+  });
+
   it('groups thousands in the trimmed upload message', async () => {
     route({
       ...baseHandlers,
@@ -721,6 +757,30 @@ describe('Studio', () => {
         ['stream:join', 'd1'],
       ]);
       expect(screen.getByRole('status').textContent).toBe('Live data reconnected.');
+    });
+
+    it('announces live on and off politely, shows the pressed state and keeps focus on the toggle', async () => {
+      const sock = await goLive();
+      const toggle = screen.getByRole('button', { name: 'Live on' });
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+      toggle.focus();
+      sock.fire('connect');
+      const status = screen.getByRole('status');
+      expect(status.getAttribute('aria-live')).toBe('polite');
+      expect(status.textContent).toBe('Live data on.');
+      expect(document.activeElement).toBe(toggle);
+
+      fireEvent.click(toggle);
+      expect(screen.getByRole('status').textContent).toBe('Live data off.');
+      const off = screen.getByRole('button', { name: 'Go live' });
+      expect(off.getAttribute('aria-pressed')).toBe('false');
+      expect(document.activeElement).toBe(off);
+      expect(sock.disconnect).toHaveBeenCalled();
+    });
+
+    it('shows long status messages in full instead of cutting them off', async () => {
+      await goLive();
+      expect(screen.getByRole('status').className).not.toMatch(/\btruncate\b/);
     });
 
     it('turns live off with a plain message when the first connection fails', async () => {

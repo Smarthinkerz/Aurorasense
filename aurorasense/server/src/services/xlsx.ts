@@ -161,6 +161,10 @@ function text(parts: Record<string, Uint8Array>, name: string): string | undefin
 export interface XlsxRead {
   records: Record<string, string>[];
   truncated: boolean;
+  /** Name of the sheet that was read (the first one in the workbook). */
+  sheetName: string;
+  /** Sheets a person can see in Excel, including the one read. Hidden sheets are left out. */
+  visibleSheetCount: number;
 }
 
 /** Reads the first worksheet. Throws XlsxError with a plain message when it cannot. */
@@ -177,7 +181,13 @@ export function readXlsx(buffer: Uint8Array, maxRows: number): XlsxRead {
   if (!workbook) throw new XlsxError(NOT_A_WORKBOOK);
   const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\sdate1904\s*=\s*"(?:1|true)"/.test(workbook);
 
-  const firstSheet = workbook.match(/<(?:\w+:)?sheet\b[^>]*>/)?.[0];
+  const sheetTags = [...workbook.matchAll(/<(?:\w+:)?sheet\b[^>]*>/g)].map((m) => m[0]);
+  const firstSheet = sheetTags[0];
+  const sheetName = (firstSheet && attr(firstSheet, 'name')) || 'Sheet1';
+  const visibleSheetCount = Math.max(
+    1,
+    sheetTags.filter((tag) => !/^(hidden|veryHidden)$/.test(attr(tag, 'state') ?? '')).length,
+  );
   const relId = firstSheet ? (attr(firstSheet, 'r:id') ?? attr(firstSheet, 'id')) : undefined;
   let sheetPath = 'xl/worksheets/sheet1.xml';
   const rels = text(meta, 'xl/_rels/workbook.xml.rels');
@@ -250,5 +260,5 @@ export function readXlsx(buffer: Uint8Array, maxRows: number): XlsxRead {
   }
 
   if (!header || records.length === 0) throw new XlsxError(NO_DATA);
-  return { records: records.slice(0, maxRows), truncated: records.length > maxRows };
+  return { records: records.slice(0, maxRows), truncated: records.length > maxRows, sheetName, visibleSheetCount };
 }
