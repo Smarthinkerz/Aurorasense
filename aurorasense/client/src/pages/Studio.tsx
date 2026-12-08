@@ -28,6 +28,10 @@ export default function Studio() {
   const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const { playing, cursor, toggle, playPoint } = useSonification(studio.mapping);
+  const nowPlayingLabel =
+    playing && cursor !== null && studio.mapping
+      ? (studio.mapping.points.find((p) => p.id === cursor)?.label ?? '')
+      : null;
   // Free plans have a monthly cap. Say so before a file is picked instead of after it is sent.
   const atUploadLimit = studio.uploadsRemaining !== null && studio.uploadsRemaining <= 0;
 
@@ -789,10 +793,13 @@ export default function Studio() {
           {recording ? 'Stop recording' : 'Record video'}
           {isFree && <span className="ml-2 text-xs text-dim">Pro only</span>}
         </button>
-        <div role="status" aria-live="polite" className="min-w-0 flex-1 break-words text-right text-xs text-dim">
-          {playing && cursor !== null && studio.mapping
-            ? `playing: ${studio.mapping.points.find((p) => p.id === cursor)?.label ?? ''}`
-            : (studio.error ?? notice ?? studio.mapping?.narrative ?? '')}
+        {/* While the data plays, the label changes on every note. Show it, but keep it out of the
+            live region so screen readers hear "Playing the data." once instead of every label. */}
+        <div className="min-w-0 flex-1 break-words text-right text-xs text-dim">
+          <span role="status" aria-live="polite" className={nowPlayingLabel !== null ? 'sr-only' : undefined}>
+            {playing ? 'Playing the data.' : (studio.error ?? notice ?? studio.mapping?.narrative ?? '')}
+          </span>
+          {nowPlayingLabel !== null && <span aria-hidden="true">playing: {nowPlayingLabel}</span>}
         </div>
       </footer>
     </div>
