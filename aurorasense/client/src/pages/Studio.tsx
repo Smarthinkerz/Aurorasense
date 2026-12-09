@@ -616,6 +616,7 @@ export default function Studio() {
                   <li key={d.id} className="group flex items-center gap-2">
                     <button
                       onClick={() => studio.selectDataset(d.id)}
+                      aria-pressed={d.id === studio.activeDatasetId}
                       className={`flex-1 truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                         d.id === studio.activeDatasetId ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
                       }`}
@@ -631,7 +632,7 @@ export default function Studio() {
                       }}
                       aria-label={`Delete ${d.name}`}
                       onClick={() => setConfirmingId(d.id)}
-                      className="rounded p-1 text-dim opacity-0 hover:text-magenta focus-visible:opacity-100 group-hover:opacity-100"
+                      className="rounded p-1 text-dim opacity-0 hover:text-magenta focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                     >
                       ✕
                     </button>
@@ -655,8 +656,17 @@ export default function Studio() {
               {studio.environments.map((env) => (
                 <button
                   key={env.id}
-                  disabled={!env.available}
-                  onClick={() => studio.selectEnvironment(env.id as EnvironmentId)}
+                  // Locked environments stay focusable so keyboard and screen reader users
+                  // reach them and hear why they cannot be picked.
+                  aria-disabled={env.available ? undefined : true}
+                  aria-describedby={`env-desc-${env.id}`}
+                  onClick={() => {
+                    if (!env.available) {
+                      setNotice(`${env.label} is available on Pro.`);
+                      return;
+                    }
+                    studio.selectEnvironment(env.id as EnvironmentId);
+                  }}
                   aria-pressed={env.id === studio.activeEnvironment}
                   className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                     env.id === studio.activeEnvironment ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
@@ -666,6 +676,14 @@ export default function Studio() {
                   {env.label}
                   {!env.available && <span className="ml-2 text-xs">Pro only</span>}
                 </button>
+              ))}
+            </div>
+            {/* Read as each environment button's description; hidden text still counts for aria-describedby. */}
+            <div hidden>
+              {studio.environments.map((env) => (
+                <span key={env.id} id={`env-desc-${env.id}`}>
+                  {env.description}
+                </span>
               ))}
             </div>
           </section>
