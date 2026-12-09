@@ -16,8 +16,16 @@ export function useReducedMotion(): boolean {
     if (!mq) return;
     const onChange = () => setReduced(mq.matches);
     onChange();
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    // Safari before 14 only has the older addListener API.
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    if (typeof mq.addListener === 'function') {
+      mq.addListener(onChange);
+      return () => mq.removeListener(onChange);
+    }
+    return undefined;
   }, []);
   return reduced;
 }
@@ -39,20 +47,27 @@ export function sceneTime(elapsed: number, reduced: boolean): number {
 
 /** Where the landing page remembers that the visitor paused the hero animation. */
 export const HERO_PAUSED_KEY = 'aurorasense.heroPaused';
+/** Where the Studio remembers that the viewer asked for a calm (still) scene. */
+export const CALM_SCENE_KEY = 'aurorasense.calmScene';
 
-export function readHeroPaused(): boolean {
+/** Reads a remembered on/off choice. Off when storage is blocked or empty. */
+export function readMotionChoice(key: string): boolean {
   try {
-    return window.localStorage.getItem(HERO_PAUSED_KEY) === '1';
+    return window.localStorage.getItem(key) === '1';
   } catch {
     return false;
   }
 }
 
-export function writeHeroPaused(paused: boolean): void {
+/** Remembers an on/off choice. When storage is blocked it lasts for this visit only. */
+export function writeMotionChoice(key: string, on: boolean): void {
   try {
-    if (paused) window.localStorage.setItem(HERO_PAUSED_KEY, '1');
-    else window.localStorage.removeItem(HERO_PAUSED_KEY);
+    if (on) window.localStorage.setItem(key, '1');
+    else window.localStorage.removeItem(key);
   } catch {
     // Storage can be blocked; the choice then lasts for this visit only.
   }
 }
+
+export const readHeroPaused = (): boolean => readMotionChoice(HERO_PAUSED_KEY);
+export const writeHeroPaused = (paused: boolean): void => writeMotionChoice(HERO_PAUSED_KEY, paused);

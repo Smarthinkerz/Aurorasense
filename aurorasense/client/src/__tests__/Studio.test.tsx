@@ -7,8 +7,8 @@ import type { SynestheticMapping } from '../types';
 // The 3D scene, audio engine and socket are replaced so the test runs in a plain DOM
 // and nothing leaves the process.
 vi.mock('../three/SceneRoot', () => ({
-  SceneRoot: ({ onCanvasReady }: { onCanvasReady: (c: HTMLCanvasElement) => void }) => (
-    <canvas data-testid="scene" ref={(c) => c && onCanvasReady(c)} />
+  SceneRoot: ({ onCanvasReady, calm }: { onCanvasReady: (c: HTMLCanvasElement) => void; calm?: boolean }) => (
+    <canvas data-testid="scene" data-calm={String(Boolean(calm))} ref={(c) => c && onCanvasReady(c)} />
   ),
 }));
 const sonic = vi.hoisted(() => ({ playPoint: vi.fn(), playing: false, cursor: null as number | null }));
@@ -19,6 +19,7 @@ vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
 import Studio from '../pages/Studio';
 import { useAuth, useStudio } from '../store';
+import { CALM_SCENE_KEY, REDUCED_MOTION_QUERY } from '../lib/motion';
 
 const fetchMock = vi.fn();
 
@@ -912,5 +913,59 @@ describe('Studio', () => {
       expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
       expect(sock.disconnect).toHaveBeenCalled();
     });
+  });
+});
+
+// A still world for people who find the drift distracting, without changing system settings.
+describe('Studio Calm scene', () => {
+  const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+
+  function stubReducedMotion(reduce: boolean) {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q === REDUCED_MOTION_QUERY ? reduce : false,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  }
+
+  afterEach(() => window.localStorage.clear());
+
+  it('holds the world still and remembers the choice', async () => {
+    stubReducedMotion(false);
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    const calm = screen.getByRole('button', { name: 'Calm scene' });
+    expect(calm.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('scene').getAttribute('data-calm')).toBe('false');
+    fireEvent.click(calm);
+    expect(calm.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('scene').getAttribute('data-calm')).toBe('true');
+    expect(window.localStorage.getItem(CALM_SCENE_KEY)).toBe('1');
+    fireEvent.click(calm);
+    expect(screen.getByTestId('scene').getAttribute('data-calm')).toBe('false');
+    expect(window.localStorage.getItem(CALM_SCENE_KEY)).toBeNull();
+  });
+
+  it('starts calm for a viewer who chose it before', async () => {
+    stubReducedMotion(false);
+    window.localStorage.setItem(CALM_SCENE_KEY, '1');
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    expect(screen.getByRole('button', { name: 'Calm scene' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('scene').getAttribute('data-calm')).toBe('true');
+  });
+
+  it('is hidden when the system already asks for reduced motion', async () => {
+    stubReducedMotion(true);
+    route(baseHandlers);
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    expect(screen.queryByRole('button', { name: 'Calm scene' })).toBeNull();
   });
 });

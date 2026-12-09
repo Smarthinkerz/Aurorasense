@@ -50,6 +50,24 @@ describe('useReducedMotion', () => {
     expect(media.listeners.size).toBe(0);
   });
 
+  it('follows the setting on browsers with only the older addListener API', () => {
+    let listener: (() => void) | null = null;
+    const mq = {
+      matches: false,
+      media: REDUCED_MOTION_QUERY,
+      addListener: (fn: () => void) => (listener = fn),
+      removeListener: () => (listener = null),
+    };
+    vi.stubGlobal('matchMedia', () => mq);
+    const { result, unmount } = renderHook(() => useReducedMotion());
+    expect(result.current).toBe(false);
+    mq.matches = true;
+    act(() => listener?.());
+    expect(result.current).toBe(true);
+    unmount();
+    expect(listener).toBeNull();
+  });
+
   it('assumes full motion when the browser cannot tell', () => {
     vi.stubGlobal('matchMedia', undefined);
     const { result } = renderHook(() => useReducedMotion());

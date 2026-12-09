@@ -200,6 +200,13 @@ async function main() {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const moving = await still('studio world');
     if (moving.same) problems.push('studio world did not move with full motion, so the reduced motion check proves nothing');
+    // Calm scene holds the world still without the system setting, and lets it move again.
+    await page.getByRole('button', { name: 'Calm scene' }).click();
+    const calmChoice = await still('studio world with Calm scene');
+    if (!calmChoice.same) problems.push('studio world kept moving with Calm scene on');
+    await page.getByRole('button', { name: 'Calm scene' }).click();
+    const movingAgain = await still('studio world after Calm scene off');
+    if (movingAgain.same) problems.push('studio world stayed still after Calm scene was turned off');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const calmStudio = await still('studio world');
     await page.goto(base + '/', { waitUntil: 'networkidle' });
