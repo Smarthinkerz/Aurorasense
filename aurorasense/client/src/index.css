@@ -54,7 +54,7 @@ body {
 }
 
 .field {
-  @apply w-full rounded-lg border border-line bg-panel px-3.5 py-2.5 text-sm text-ink placeholder:text-dim/60 outline-none focus:border-aurora/70;
+  @apply w-full rounded-lg border border-line bg-panel px-3.5 py-2.5 text-sm text-ink placeholder:text-dim outline-none focus:border-aurora/70;
 }
 
 .card {
