@@ -4,6 +4,7 @@ import { Line, Sparkles, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { SensoryInstances, paletteColor, pointColor } from './shared';
+import { sceneTime, useSceneReducedMotion } from '../lib/motion';
 import { TERRAIN_MIN_EXTENT, geoCell, geoPositions, oceanPositions, terrainSize } from './layout';
 
 interface EnvProps {
@@ -45,6 +46,7 @@ export function DataScape({ mapping, onPointClick }: EnvProps) {
     return geo;
   }, [mapping, extent, segments]);
   const sparkleSpread = (40 * extent) / TERRAIN_MIN_EXTENT;
+  const reduced = useSceneReducedMotion();
 
   return (
     <>
@@ -54,7 +56,7 @@ export function DataScape({ mapping, onPointClick }: EnvProps) {
           <meshStandardMaterial vertexColors roughness={0.9} metalness={0.05} />
         </mesh>
         <SensoryInstances mapping={mapping} onPointClick={onPointClick} />
-        <Sparkles count={Math.round(80 * mapping.motion.particleDensity)} scale={[sparkleSpread, 14, sparkleSpread]} size={2} speed={mapping.motion.speed * 0.5} color={paletteColor(mapping, 0.5, 0.75)} />
+        <Sparkles count={Math.round(80 * mapping.motion.particleDensity)} scale={[sparkleSpread, 14, sparkleSpread]} size={2} speed={reduced ? 0 : mapping.motion.speed * 0.5} color={paletteColor(mapping, 0.5, 0.75)} />
       </group>
     </>
   );
@@ -121,8 +123,9 @@ export const OCEAN_SURFACE_OPACITY = 0.3;
 
 export function OceanDepths({ mapping, onPointClick }: EnvProps) {
   const group = useRef<THREE.Group>(null);
+  const reduced = useSceneReducedMotion();
   useFrame(({ clock }) => {
-    if (group.current) group.current.position.y = Math.sin(clock.elapsedTime * 0.3) * 0.4 * mapping.motion.waveAmplitude;
+    if (group.current) group.current.position.y = Math.sin(sceneTime(clock.elapsedTime, reduced) * 0.3) * 0.4 * mapping.motion.waveAmplitude;
   });
   const positions = useMemo(() => oceanPositions(mapping.points.length), [mapping]);
   return (
@@ -134,7 +137,7 @@ export function OceanDepths({ mapping, onPointClick }: EnvProps) {
         {/* Bioluminescent: points glow in their own color and read larger
             through the water and fog. */}
         <SensoryInstances mapping={mapping} positions={positions} onPointClick={onPointClick} glow={OCEAN_GLOW} scale={OCEAN_POINT_SCALE} />
-        <Sparkles count={Math.round(160 * mapping.motion.particleDensity)} scale={[36, 44, 36]} size={1.6} speed={0.25} color="#7fd4ff" opacity={0.5} />
+        <Sparkles count={Math.round(160 * mapping.motion.particleDensity)} scale={[36, 44, 36]} size={1.6} speed={reduced ? 0 : 0.25} color="#7fd4ff" opacity={0.5} />
         <mesh position={[0, 9, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[140, 140]} />
           <meshBasicMaterial color="#0a2f4d" transparent opacity={OCEAN_SURFACE_OPACITY} side={THREE.DoubleSide} />
@@ -147,6 +150,7 @@ export function OceanDepths({ mapping, onPointClick }: EnvProps) {
 /* ----------------------------- Cosmic Field ---------------------------- */
 
 export function CosmicField({ mapping, onPointClick }: EnvProps) {
+  const reduced = useSceneReducedMotion();
   const halo = useMemo(() => {
     const g = new THREE.BufferGeometry();
     const n = Math.round(600 * mapping.motion.particleDensity) + 200;
@@ -170,7 +174,7 @@ export function CosmicField({ mapping, onPointClick }: EnvProps) {
     <>
       <color attach="background" args={['#020208']} />
       <group>
-        <Stars radius={90} depth={40} count={2500} factor={3} fade speed={mapping.motion.speed * 0.6} />
+        <Stars radius={90} depth={40} count={2500} factor={3} fade speed={reduced ? 0 : mapping.motion.speed * 0.6} />
         <points geometry={halo}>
           <pointsMaterial size={0.5} vertexColors transparent opacity={0.8} sizeAttenuation blending={THREE.AdditiveBlending} depthWrite={false} />
         </points>
