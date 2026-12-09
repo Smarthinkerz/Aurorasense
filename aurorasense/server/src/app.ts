@@ -45,7 +45,17 @@ export function createApp() {
 
   app.use(
     helmet({
-      contentSecurityPolicy: config.nodeEnv === 'production' ? undefined : false,
+      contentSecurityPolicy:
+        config.nodeEnv === 'production'
+          ? {
+              directives: {
+                // Tone.js runs its audio clock in a small Web Worker built from a blob: URL.
+                // Without this the worker is blocked and playback falls back to a timer that
+                // drifts and stalls in background tabs.
+                workerSrc: ["'self'", 'blob:'],
+              },
+            }
+          : false,
       crossOriginEmbedderPolicy: false, // Three.js textures / audio worklets
     }),
   );
