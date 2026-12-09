@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
+import { readHeroPaused, useReducedMotion, writeHeroPaused } from '../lib/motion';
 import { useAuth } from '../store';
 import type { TierSpec } from '../types';
 
@@ -28,6 +29,14 @@ const SENSES = [
 
 export default function Landing() {
   const user = useAuth((s) => s.user);
+  const reducedMotion = useReducedMotion();
+  const [heroPaused, setHeroPaused] = useState(readHeroPaused);
+  const toggleHero = () => {
+    setHeroPaused((p) => {
+      writeHeroPaused(!p);
+      return !p;
+    });
+  };
   const [tiers, setTiers] = useState<TierSpec[]>([]);
   const [tiersState, setTiersState] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
@@ -80,9 +89,19 @@ export default function Landing() {
         <section className="relative mx-auto max-w-6xl px-6">
           <div className="pointer-events-none absolute inset-x-0 top-8 -z-0 h-[420px] opacity-90">
             <Suspense fallback={null}>
-              <HeroAurora />
+              <HeroAurora paused={heroPaused} />
             </Suspense>
           </div>
+          {/* The ribbon moves on its own, so visitors can stop it. Hidden when the system already holds it still. */}
+          {!reducedMotion && (
+            <button
+              type="button"
+              onClick={toggleHero}
+              className="absolute top-10 right-6 z-20 rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-xs text-dim backdrop-blur hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {heroPaused ? 'Play animation' : 'Pause animation'}
+            </button>
+          )}
           <div className="relative z-10 pt-24 pb-16 text-center">
             <p className="mb-4 text-xs uppercase tracking-[0.3em] text-dim">synesthetic data intelligence</p>
             <h1 className="font-display mx-auto max-w-3xl text-4xl leading-tight font-light sm:text-6xl">
