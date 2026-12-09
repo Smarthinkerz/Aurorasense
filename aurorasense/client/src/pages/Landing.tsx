@@ -75,7 +75,7 @@ export default function Landing() {
         </nav>
       </header>
 
-      <main>
+      <main id="main">
         {/* Hero — the aurora ribbon is a real sample dataset */}
         <section className="relative mx-auto max-w-6xl px-6">
           <div className="pointer-events-none absolute inset-x-0 top-8 -z-0 h-[420px] opacity-90">

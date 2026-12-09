@@ -101,3 +101,40 @@ describe('App routing guards', () => {
     expect(screen.getByRole('link', { name: 'Start free' })).toBeTruthy();
   });
 });
+
+describe('Skip to main content link', () => {
+  it('is the first focusable element on the landing page', async () => {
+    answer(() => json({}, 500));
+    renderAt('/');
+    await screen.findByRole('main');
+    const focusable = document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    expect(focusable[0]).toBe(screen.getByRole('link', { name: 'Skip to main content' }));
+  });
+
+  it('moves keyboard focus to the main region without changing the address', async () => {
+    answer(() => json({}, 500));
+    renderAt('/auth');
+    const main = await screen.findByRole('main');
+    screen.getByRole('link', { name: 'Skip to main content' }).click();
+    expect(document.activeElement).toBe(main);
+    expect(main.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('stays visually hidden until it is focused', async () => {
+    answer(() => json({}, 500));
+    renderAt('/');
+    const link = await screen.findByRole('link', { name: 'Skip to main content' });
+    expect(link.className).toContain('sr-only');
+    expect(link.className).toContain('focus:not-sr-only');
+  });
+});
+
+describe('Skip link target', () => {
+  it.each(['Landing', 'AuthPage', 'Account', 'Onboarding', 'Studio'])('%s gives its main region the #main id', async (page) => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    // Vitest runs from the client folder.
+    const source = fs.readFileSync(path.resolve('src/pages', `${page}.tsx`), 'utf8');
+    expect(source).toMatch(/<main id="main"/);
+  });
+});

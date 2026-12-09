@@ -723,7 +723,7 @@ export default function Studio() {
         </aside>
 
         {/* Canvas */}
-        <main ref={mainRef} className="relative min-h-[70vh] min-w-0 flex-1 md:min-h-0">
+        <main id="main" ref={mainRef} className="relative min-h-[70vh] min-w-0 flex-1 md:min-h-0">
           {studio.mapping ? (
             <div
               className="absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-aurora"
