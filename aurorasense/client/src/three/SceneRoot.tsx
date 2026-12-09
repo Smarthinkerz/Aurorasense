@@ -6,6 +6,7 @@ import type { SensoryPoint, SynestheticMapping } from '../types';
 import { ENV_COMPONENTS } from './environments';
 import { STUDIO_CAMERA_BASE, STUDIO_FOV, pullbackForPoints, shiftedFog, studioCameraBase } from './framing';
 import { worldPositions } from './layout';
+import { ReducedMotionContext, sceneTime, useReducedMotion, useSceneReducedMotion } from '../lib/motion';
 
 const ORBIT_MAX_DISTANCE = 90;
 
@@ -54,6 +55,9 @@ export function SceneRoot({
   onCanvasReady?: (canvas: HTMLCanvasElement) => void;
 }) {
   const Env = ENV_COMPONENTS[mapping.environment];
+  // Ambient drift, pulsing and spinning stop when the viewer asks for reduced motion.
+  // Orbiting, selection, live updates and playback still work.
+  const reducedMotion = useReducedMotion();
   return (
     <Canvas
       key={mapping.environment + mapping.seed}
@@ -66,9 +70,11 @@ export function SceneRoot({
       <ambientLight intensity={0.5} />
       <directionalLight position={[12, 20, 8]} intensity={1.1} />
       <pointLight position={[-14, 10, -10]} intensity={0.6} color="#9d8cff" />
-      <Suspense fallback={null}>
-        <Env mapping={mapping} onPointClick={onPointClick} />
-      </Suspense>
+      <ReducedMotionContext.Provider value={reducedMotion}>
+        <Suspense fallback={null}>
+          <Env mapping={mapping} onPointClick={onPointClick} />
+        </Suspense>
+      </ReducedMotionContext.Provider>
       <OrbitControls makeDefault enableDamping dampingFactor={0.08} maxDistance={ORBIT_MAX_DISTANCE} minDistance={4} />
       <FitCameraToWorld mapping={mapping} />
     </Canvas>
@@ -83,11 +89,12 @@ const SAMPLE = [12, 18, 9, 24, 31, 22, 40, 35, 52, 44, 61, 58];
 
 function AuroraRibbon() {
   const ref = useRef<THREE.Mesh>(null);
+  const reduced = useSceneReducedMotion();
   const geo = useMemo(() => new THREE.PlaneGeometry(44, 14, 120, 28), []);
   const base = useMemo(() => Float32Array.from(geo.attributes.position.array), [geo]);
 
   useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
+    const t = sceneTime(clock.elapsedTime, reduced);
     const pos = ref.current?.geometry.attributes.position as THREE.BufferAttribute | undefined;
     if (!pos) return;
     for (let i = 0; i < pos.count; i++) {
@@ -127,11 +134,20 @@ function AuroraRibbon() {
 }
 
 export function HeroAurora() {
+  const reducedMotion = useReducedMotion();
   return (
-    <Canvas dpr={[1, 1.5]} camera={{ position: [0, 6, 16], fov: 50 }} gl={{ antialias: true }}>
+    // With reduced motion the ribbon is drawn once as a still image.
+    <Canvas
+      dpr={[1, 1.5]}
+      camera={{ position: [0, 6, 16], fov: 50 }}
+      gl={{ antialias: true }}
+      frameloop={reducedMotion ? 'demand' : 'always'}
+    >
       <ambientLight intensity={0.7} />
       <pointLight position={[0, 8, 6]} intensity={1.2} color="#9d8cff" />
-      <AuroraRibbon />
+      <ReducedMotionContext.Provider value={reducedMotion}>
+        <AuroraRibbon />
+      </ReducedMotionContext.Provider>
     </Canvas>
   );
 }

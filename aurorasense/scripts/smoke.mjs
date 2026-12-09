@@ -171,6 +171,26 @@ async function main() {
     await page.getByRole('button', { name: /Pause sonification/ }).click();
     await page.getByRole('button', { name: 'Next point' }).click();
 
+    // With the system set to reduce motion, the world and the landing hero hold still.
+    const still = async (label) => {
+      const canvas = page.locator('canvas').first();
+      await canvas.waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(800);
+      const a = await canvas.screenshot();
+      await page.waitForTimeout(1200);
+      const b = await canvas.screenshot();
+      return { label, same: a.equals(b) };
+    };
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const moving = await still('studio world');
+    if (moving.same) problems.push('studio world did not move with full motion, so the reduced motion check proves nothing');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const calmStudio = await still('studio world');
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    const calmHero = await still('landing hero');
+    for (const r of [calmStudio, calmHero]) if (!r.same) problems.push(`${r.label} kept moving with reduced motion on`);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+
     // Reload a deep link so the SPA fallback is exercised in production.
     const deep = await page.goto(base + '/studio', { waitUntil: 'networkidle' });
     if (!deep || deep.status() !== 200) problems.push('/studio reload did not answer 200');

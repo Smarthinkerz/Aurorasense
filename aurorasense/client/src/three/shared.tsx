@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 import { useStudio } from '../store';
+import { sceneTime, useSceneReducedMotion } from '../lib/motion';
 
 export function pointColor(p: SensoryPoint): THREE.Color {
   return new THREE.Color().setHSL(p.hue / 360, p.saturation, p.lightness);
@@ -72,6 +73,7 @@ export function SensoryInstances({
   const ref = useRef<THREE.InstancedMesh>(null);
   const selected = useStudio((s) => s.selectedPoint);
   const setSelected = useStudio((s) => s.setSelectedPoint);
+  const reduced = useSceneReducedMotion();
   const points = mapping.points;
 
   const geo = useMemo(() => {
@@ -122,7 +124,7 @@ export function SensoryInstances({
   useFrame(({ clock }) => {
     const mesh = ref.current;
     if (!mesh) return;
-    const t = clock.elapsedTime * mapping.motion.speed;
+    const t = sceneTime(clock.elapsedTime, reduced) * mapping.motion.speed;
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
       const [x, y, z] = basePositions[i];
