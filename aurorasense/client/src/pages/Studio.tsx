@@ -6,7 +6,7 @@ import { useAuth, useStudio } from '../store';
 import { SceneRoot } from '../three/SceneRoot';
 import { useSonification } from '../audio/useSonification';
 import { detectFormat, type PasteFormat } from '../lib/detectFormat';
-import { columnLabel, nextResetLabel, rowLabel } from '../lib/format';
+import { columnLabel, describePoint, nextResetLabel, readableNumber, rowLabel } from '../lib/format';
 import { pickRecordingFormat, RECORDING_UNSUPPORTED } from '../lib/recorder';
 import type { DatasetSummary, EnvironmentId } from '../types';
 
@@ -395,7 +395,7 @@ export default function Studio() {
       const next = idx === -1 ? (dir === 1 ? 0 : pts.length - 1) : (idx + dir + pts.length) % pts.length;
       const p = pts[next];
       studio.setSelectedPoint(p.id);
-      setNotice(`Point ${next + 1} of ${pts.length}: ${p.label}, note ${p.note}`);
+      setNotice(`Point ${next + 1} of ${pts.length}: ${describePoint(p, studio.mapping?.dimensions?.y)}`);
       void playPoint(p);
     },
     [studio, playPoint],
@@ -755,8 +755,12 @@ export default function Studio() {
             <div className="absolute top-4 left-4 card px-4 py-3 text-sm">
               <p className="font-medium">{selected.label}</p>
               <p className="text-xs text-dim">
-                {selected.value !== null && <>value {selected.value} · </>}
-                {selected.category && <>{selected.category} · </>}
+                {typeof selected.value === 'number' && (
+                  <>
+                    {studio.mapping?.dimensions?.y || 'value'} {readableNumber(selected.value)} ·{' '}
+                  </>
+                )}
+                {selected.category && selected.category !== selected.label && <>{selected.category} · </>}
                 note {selected.note}
               </p>
             </div>
