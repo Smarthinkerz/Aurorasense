@@ -40,7 +40,7 @@ export default function AuthPage() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center px-6">
+    <main id="main" className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-sm">
         <Link to="/" className="font-display mb-8 block text-center text-lg">
           aurora<span className="aurora-text">sense</span>

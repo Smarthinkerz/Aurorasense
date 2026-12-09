@@ -163,7 +163,7 @@ export default function Account() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center px-6">
+    <main id="main" className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-sm">
         <Link to="/studio" className="font-display mb-8 block text-center text-lg">
           aurora<span className="aurora-text">sense</span>
@@ -183,7 +183,7 @@ export default function Account() {
                 {usage.uploadsRemaining !== null && (
                   <p className="mt-2 text-dim">
                     Want more?{' '}
-                    <Link to="/studio" className="text-aurora hover:text-ink">
+                    <Link to="/studio" className="text-aurora underline underline-offset-2 hover:text-ink">
                       Upgrade to Pro in the studio
                     </Link>{' '}
                     for unlimited uploads.
