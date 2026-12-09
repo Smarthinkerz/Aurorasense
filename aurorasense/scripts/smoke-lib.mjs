@@ -40,3 +40,18 @@ export function smokeServerEnv(base, { port, dataDir, secret }) {
 
 /** A small CSV with a label, a number and a category column. */
 export const SMOKE_CSV = 'city,sales,region\nMuscat,120,North\nSalalah,95,South\nSohar,80,North\nNizwa,60,Interior\nSur,45,East\n';
+
+/** WCAG rule sets the accessibility pass checks (levels A and AA, up to 2.2). */
+export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/**
+ * Turns axe-core violations into one readable line each: rule, impact, how many elements,
+ * and the first element's selector.
+ */
+export function axeProblems(label, violations) {
+  return (violations || []).map((v) => {
+    const nodes = v.nodes || [];
+    const first = nodes[0]?.target?.join(' ') || 'unknown element';
+    return `accessibility on ${label}: ${v.id} (${v.impact || 'unknown'}) on ${nodes.length} element(s), first ${first}: ${v.help}`;
+  });
+}

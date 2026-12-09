@@ -6,8 +6,8 @@
 // Starts the built server on a free port with a throwaway secret and a temporary SQLite file,
 // then drives Chromium through every page and the core journey: register, skip the quiz,
 // paste a dataset, generate a world and play it. Fails on any console error, any Content
-// Security Policy block, any failed page load, or any request that would leave this machine
-// (those are blocked, never sent). Payments and narration are switched off for the run.
+// Security Policy block, any failed page load, any request that would leave this machine
+// (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page. Payments and narration are switched off for the run.
 //
 // Needs Playwright with Chromium (npx playwright install chromium). It is not a project
 // dependency, so a normal install stays small.
@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { isLocalUrl, isProblemMessage, smokeServerEnv, SMOKE_CSV } from './smoke-lib.mjs';
+import { AXE_TAGS, axeProblems, isLocalUrl, isProblemMessage, smokeServerEnv, SMOKE_CSV } from './smoke-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverEntry = path.join(root, 'server/dist/index.js');
@@ -71,6 +71,19 @@ async function waitForHealth(base, child) {
   throw new Error('server did not answer /api/health within 20 seconds');
 }
 
+const axeSource = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+
+/** Runs axe-core from node_modules inside the page (no CDN) and returns readable problems. */
+async function checkA11y(page, label) {
+  // Evaluated through the DevTools protocol, so the page's own CSP still applies to the app.
+  await page.evaluate(axeSource);
+  const violations = await page.evaluate(async (tags) => {
+    const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags } });
+    return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => ({ target: n.target })) }));
+  }, AXE_TAGS);
+  return axeProblems(label, violations);
+}
+
 async function main() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(clientIndex)) {
     console.error('smoke: build output missing. Run npm run build first.');
@@ -119,6 +132,7 @@ async function main() {
       const res = await page.goto(base + p, { waitUntil: 'networkidle' });
       if (!res || res.status() !== 200) problems.push(`${p} answered ${res ? res.status() : 'nothing'}`);
       if ((await page.locator('main').count()) === 0) problems.push(`${p} has no main landmark`);
+      problems.push(...(await checkA11y(page, p)));
     }
     const fonts = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -142,6 +156,7 @@ async function main() {
     for (const p of ['/onboarding', '/account']) {
       const res = await page.goto(base + p, { waitUntil: 'networkidle' });
       if (!res || res.status() !== 200) problems.push(`${p} answered ${res ? res.status() : 'nothing'}`);
+      problems.push(...(await checkA11y(page, p)));
     }
     await page.goto(base + '/onboarding', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Skip for now' }).click();
@@ -170,6 +185,7 @@ async function main() {
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: /Pause sonification/ }).click();
     await page.getByRole('button', { name: 'Next point' }).click();
+    problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
 
     // With the system set to reduce motion, the world and the landing hero hold still.
     const still = async (label) => {
