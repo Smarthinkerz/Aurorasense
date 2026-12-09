@@ -673,7 +673,32 @@ describe('Studio', () => {
     const cosmic = within(envs).getByRole('button', { name: 'Cosmic Pro only' });
     expect(datascape.getAttribute('aria-pressed')).toBe('true');
     expect(cosmic.getAttribute('aria-pressed')).toBe('false');
-    expect((cosmic as HTMLButtonElement).disabled).toBe(true);
+    // Locked environments stay in the tab order and explain themselves instead of being skipped.
+    expect((cosmic as HTMLButtonElement).disabled).toBe(false);
+    expect(cosmic.getAttribute('aria-disabled')).toBe('true');
+    expect(datascape.getAttribute('aria-disabled')).toBeNull();
+    const describedBy = (id: string) => document.getElementById(id)?.textContent;
+    expect(describedBy(datascape.getAttribute('aria-describedby')!)).toBe('Rolling terrain');
+    expect(describedBy(cosmic.getAttribute('aria-describedby')!)).toBe('Star field');
+    fireEvent.click(cosmic);
+    expect(useStudio.getState().activeEnvironment).toBe('datascape');
+    expect(screen.getByText('Cosmic is available on Pro.')).toBeTruthy();
+  });
+
+  it('marks which dataset is selected and shows the delete button on touch screens', async () => {
+    route({
+      ...baseHandlers,
+      'GET /api/datasets': () =>
+        json({ datasets: [dataset, { ...dataset, id: 'd2', name: 'two.csv' }], uploadsRemaining: 4, tier: null }),
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete two.csv' });
+    const pick = (name: string) => screen.getByRole('button', { name: `${name} 3 rows` });
+    act(() => useStudio.setState({ activeDatasetId: 'd1' }));
+    expect(pick('sales.csv').getAttribute('aria-pressed')).toBe('true');
+    expect(pick('two.csv').getAttribute('aria-pressed')).toBe('false');
+    // Phones and tablets have no hover, so the delete button must not depend on it.
+    expect(screen.getByRole('button', { name: 'Delete two.csv' }).className).toContain('[@media(hover:none)]:opacity-100');
   });
 
   it('invites users who skipped the quiz to take it, and lets others retune', async () => {
