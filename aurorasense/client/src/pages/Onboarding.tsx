@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { useAuth } from '../store';
@@ -35,6 +35,7 @@ export default function Onboarding() {
   const setProfileDone = useAuth((s) => s.setProfileDone);
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
   const firstRender = useRef(true);
 
   // The answer buttons are replaced on every step, so move focus to the new question
@@ -49,6 +50,34 @@ export default function Onboarding() {
 
   const current = QUESTIONS[step];
   const progress = Math.round((step / QUESTIONS.length) * 100);
+
+  /** Up and Down arrows (also Left and Right, Home and End) move between the answers of the current question. */
+  function onOptionsKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    const buttons = Array.from(optionsRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (at === -1 || buttons.length === 0) return;
+    let to: number;
+    switch (e.key) {
+      case 'ArrowDown':
+      case 'ArrowRight':
+        to = (at + 1) % buttons.length;
+        break;
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        to = (at - 1 + buttons.length) % buttons.length;
+        break;
+      case 'Home':
+        to = 0;
+        break;
+      case 'End':
+        to = buttons.length - 1;
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    buttons[to].focus();
+  }
 
   async function choose(optionIndex: number) {
     const next = [...answers];
@@ -73,19 +102,29 @@ export default function Onboarding() {
   return (
     <main className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-xl">
-        <p className="mb-2 text-xs uppercase tracking-[0.3em] text-dim">cognitive profile · {step + 1} / {QUESTIONS.length}</p>
+        <p id="quiz-step" className="mb-2 text-xs uppercase tracking-[0.3em] text-dim">
+          <span aria-hidden="true">cognitive profile · </span>Question {step + 1} of {QUESTIONS.length}
+        </p>
         <div
           role="progressbar"
           aria-label="Profile progress"
           aria-valuemin={1}
           aria-valuemax={QUESTIONS.length}
           aria-valuenow={step + 1}
+          aria-valuetext={`Question ${step + 1} of ${QUESTIONS.length}`}
           className="mb-8 h-1 overflow-hidden rounded-full bg-line"
         >
           <div className="h-full rounded-full transition-all" style={{ width: `${progress}%`, background: 'linear-gradient(90deg,#4fe3c1,#9d8cff)' }} />
         </div>
-        <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-light leading-snug outline-none">{current.q}</h1>
-        <div className="mt-8 space-y-3">
+        <h1 id="quiz-question" ref={headingRef} tabIndex={-1} aria-describedby="quiz-step quiz-keys" className="font-display text-2xl font-light leading-snug outline-none">{current.q}</h1>
+        <p id="quiz-keys" className="sr-only">Use the arrow keys to move between answers, then press Enter to choose.</p>
+        <div
+          ref={optionsRef}
+          role="group"
+          aria-labelledby="quiz-question"
+          onKeyDown={onOptionsKeyDown}
+          className="mt-8 space-y-3"
+        >
           {current.options.map((opt, i) => (
             <button
               key={opt}

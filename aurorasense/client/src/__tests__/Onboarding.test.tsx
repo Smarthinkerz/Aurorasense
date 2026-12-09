@@ -94,6 +94,59 @@ describe('Onboarding accessibility', () => {
   });
 });
 
+describe('Onboarding keyboard', () => {
+  const options = () => screen.getAllByRole('button').filter((b) => !/Back|Skip/.test(b.textContent ?? ''));
+
+  it('groups the answers under the question', () => {
+    renderOnboarding();
+    const group = screen.getByRole('group', { name: 'When you remember a place, what comes back first?' });
+    expect(group.querySelectorAll('button')).toHaveLength(4);
+  });
+
+  it('moves between answers with the arrow keys, Home and End, wrapping at the ends', () => {
+    renderOnboarding();
+    const group = screen.getByRole('group');
+    options()[0].focus();
+    fireEvent.keyDown(group, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(options()[1]);
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(options()[2]);
+    fireEvent.keyDown(group, { key: 'End' });
+    expect(document.activeElement).toBe(options()[3]);
+    fireEvent.keyDown(group, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(options()[0]);
+    fireEvent.keyDown(group, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(options()[3]);
+    fireEvent.keyDown(group, { key: 'Home' });
+    expect(document.activeElement).toBe(options()[0]);
+    fireEvent.keyDown(group, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(options()[3]);
+  });
+
+  it('ignores other keys and does not choose an answer while moving', () => {
+    renderOnboarding();
+    const group = screen.getByRole('group');
+    options()[1].focus();
+    fireEvent.keyDown(group, { key: 'a' });
+    fireEvent.keyDown(group, { key: 'ArrowDown' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('When you remember a place, what comes back first?');
+    expect(options().every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+  });
+
+  it('states progress as text on the bar and on the focused question', () => {
+    renderOnboarding();
+    const bar = screen.getByRole('progressbar', { name: 'Profile progress' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('Question 1 of 15');
+    answerFirst();
+    expect(bar.getAttribute('aria-valuetext')).toBe('Question 2 of 15');
+    const heading = screen.getByRole('heading', { level: 1 });
+    const describedBy = (heading.getAttribute('aria-describedby') ?? '').split(' ');
+    const description = describedBy.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(description).toContain('Question 2 of 15');
+    expect(description).toContain('arrow keys');
+  });
+});
+
 describe('Landing accessibility', () => {
   it('does not skip heading levels', async () => {
     fetchMock.mockResolvedValue(json({ tiers: [] }));
