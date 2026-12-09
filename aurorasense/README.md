@@ -36,6 +36,14 @@ NODE_ENV=production JWT_SECRET=... npm run start -w server
 
 In production the server serves `client/dist` itself with an SPA fallback, so a single process (or the Dockerfile below) is the whole deployment.
 
+### Browser smoke test
+
+```bash
+npm run build && npm run smoke
+```
+
+Starts the production build on a free local port with a throwaway secret and a temporary SQLite file, then drives Chromium through every page and the core journey (register, skip the quiz, paste data, generate a world, play it). It fails on any console error, any Content Security Policy block, a font that did not load, or any request that would leave the machine (those are blocked, never sent). Stripe and OpenAI keys are blanked for the run. It needs Playwright with Chromium (`npx playwright install chromium`), which is not a project dependency.
+
 ### Docker
 
 ```bash
