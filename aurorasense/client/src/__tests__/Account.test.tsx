@@ -198,6 +198,8 @@ describe('Account page', () => {
     renderAccount();
     expect(await screen.findByText(/You have used 2 of 3 uploads this month, 1 left\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Upgrade to Pro in the studio' }).getAttribute('href')).toBe('/studio');
+    // Inside a sentence the link needs more than color to stand out (WCAG 1.4.1).
+    expect(screen.getByRole('link', { name: 'Upgrade to Pro in the studio' }).className).toContain('underline');
   });
 
   it('says so when plan usage cannot be loaded, and the rest of the page still works', async () => {

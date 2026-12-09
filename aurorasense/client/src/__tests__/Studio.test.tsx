@@ -522,6 +522,31 @@ describe('Studio', () => {
     expect(sonic.playPoint).toHaveBeenCalledTimes(5);
   });
 
+  it('announces the value, its column and the category of each point, as the point card shows them', async () => {
+    route(baseHandlers);
+    const pts = [
+      { id: 20, label: 'Muscat', note: 'C4', value: 34, category: 'Coastal' },
+      { id: 21, label: 'Nizwa', note: 'E4', value: 1234.5678, category: null },
+    ];
+    const mapping = {
+      environment: 'datascape',
+      points: pts,
+      narrative: 'A calm world.',
+      dimensions: { x: null, y: 'temp', size: null, color: 'region', sound: 'temp', label: 'city' },
+    } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping, selectedPoint: null }));
+    const world = await screen.findByRole('group', { name: /arrow keys/ });
+
+    fireEvent.keyDown(world, { key: 'ArrowRight' });
+    expect(screen.getByRole('status').textContent).toBe('Point 1 of 2: Muscat, temp 34, Coastal, note C4');
+    expect(screen.getByText(/temp 34/, { selector: 'p.text-xs' })).toBeTruthy();
+
+    fireEvent.keyDown(world, { key: 'ArrowRight' });
+    expect(screen.getByRole('status').textContent).toBe('Point 2 of 2: Nizwa, temp 1,234.57, note E4');
+  });
+
   it('announces playback once instead of every point label', async () => {
     route(baseHandlers);
     sonic.playing = true;

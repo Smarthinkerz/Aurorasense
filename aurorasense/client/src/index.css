@@ -66,6 +66,11 @@ body {
   outline-offset: 2px;
 }
 
+/* The skip link moves focus to the page's main region; a ring around the whole page adds nothing. */
+main[tabindex='-1']:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

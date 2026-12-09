@@ -100,7 +100,7 @@ export default function Onboarding() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center px-6">
+    <main id="main" className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-xl">
         <p id="quiz-step" className="mb-2 text-xs uppercase tracking-[0.3em] text-dim">
           <span aria-hidden="true">cognitive profile · </span>Question {step + 1} of {QUESTIONS.length}
