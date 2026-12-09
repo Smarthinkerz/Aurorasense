@@ -4,6 +4,7 @@ import { io, type Socket } from 'socket.io-client';
 import { api, tokenStore, ApiError } from '../lib/api';
 import { useAuth, useStudio } from '../store';
 import { SceneRoot } from '../three/SceneRoot';
+import { CALM_SCENE_KEY, readMotionChoice, useReducedMotion, writeMotionChoice } from '../lib/motion';
 import { useSonification } from '../audio/useSonification';
 import { detectFormat, type PasteFormat } from '../lib/detectFormat';
 import { columnLabel, describePoint, nextResetLabel, readableNumber, rowLabel } from '../lib/format';
@@ -287,6 +288,16 @@ export default function Studio() {
   }, [liveOn, studio.activeDatasetId]);
 
   /* ------------------------------ Export ------------------------------ */
+  // Calm scene: a still world without changing the system setting. Hidden when the system
+  // already asks for reduced motion, since the world is then still anyway.
+  const systemReducedMotion = useReducedMotion();
+  const [calm, setCalm] = useState(() => readMotionChoice(CALM_SCENE_KEY));
+  const toggleCalm = () => {
+    setCalm((c) => {
+      writeMotionChoice(CALM_SCENE_KEY, !c);
+      return !c;
+    });
+  };
   const [recording, setRecording] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
 
@@ -736,6 +747,7 @@ export default function Studio() {
                 mapping={studio.mapping}
                 onPointClick={(p) => void playPoint(p)}
                 onCanvasReady={(c) => (canvasRef.current = c)}
+                calm={calm}
               />
             </div>
           ) : (
@@ -823,6 +835,16 @@ export default function Studio() {
         >
           Point<span aria-hidden="true"> ▶</span>
         </button>
+        {!systemReducedMotion && (
+          <button
+            className={`btn-ghost !py-1.5 ${calm ? 'border-aurora/70' : ''}`}
+            aria-pressed={calm}
+            onClick={toggleCalm}
+            title="Stop the drifting and pulsing. Orbit, points and sound still work."
+          >
+            Calm scene
+          </button>
+        )}
         <span aria-hidden="true" className="mx-2 h-5 w-px bg-line" />
         <button className="btn-ghost !py-1.5" disabled={!studio.mapping} onClick={exportPng}>
           Export image

@@ -49,15 +49,19 @@ export function SceneRoot({
   mapping,
   onPointClick,
   onCanvasReady,
+  calm = false,
 }: {
   mapping: SynestheticMapping;
   onPointClick?: (p: SensoryPoint) => void;
   onCanvasReady?: (canvas: HTMLCanvasElement) => void;
+  /** The viewer's Calm scene choice in the Studio: holds ambient motion still like the system setting. */
+  calm?: boolean;
 }) {
   const Env = ENV_COMPONENTS[mapping.environment];
-  // Ambient drift, pulsing and spinning stop when the viewer asks for reduced motion.
-  // Orbiting, selection, live updates and playback still work.
-  const reducedMotion = useReducedMotion();
+  // Ambient drift, pulsing and spinning stop when the viewer asks for reduced motion,
+  // either in the system settings or with Calm scene. Orbiting, selection, live updates
+  // and playback still work.
+  const reducedMotion = useReducedMotion() || calm;
   return (
     <Canvas
       key={mapping.environment + mapping.seed}
