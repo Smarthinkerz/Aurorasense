@@ -191,6 +191,17 @@ async function main() {
     for (const r of [calmStudio, calmHero]) if (!r.same) problems.push(`${r.label} kept moving with reduced motion on`);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
+    // Everyone else can stop the hero ribbon with the Pause animation button.
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    const heroMoving = await still('landing hero');
+    if (heroMoving.same) problems.push('landing hero did not move with full motion, so the pause check proves nothing');
+    await page.getByRole('button', { name: 'Pause animation' }).click();
+    const paused = await still('landing hero after Pause animation');
+    if (!paused.same) problems.push('landing hero kept moving after Pause animation');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Play animation' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Play animation' }).click();
+
     // Reload a deep link so the SPA fallback is exercised in production.
     const deep = await page.goto(base + '/studio', { waitUntil: 'networkidle' });
     if (!deep || deep.status() !== 200) problems.push('/studio reload did not answer 200');

@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { TierSpec } from '../types';
 
 // The 3D hero needs WebGL; it is replaced here. Requests are answered by fetchMock.
-vi.mock('../three/SceneRoot', () => ({ HeroAurora: () => null }));
+vi.mock('../three/SceneRoot', () => ({
+  HeroAurora: ({ paused }: { paused?: boolean }) => <div data-testid="hero" data-paused={String(Boolean(paused))} />,
+}));
 
 import Landing from '../pages/Landing';
 import { useAuth } from '../store';
+import { HERO_PAUSED_KEY, REDUCED_MOTION_QUERY } from '../lib/motion';
 
 const fetchMock = vi.fn();
 
@@ -38,6 +41,67 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+function stubReducedMotion(reduce: boolean) {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q === REDUCED_MOTION_QUERY ? reduce : false,
+    media: q,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+// WCAG 2.2.2: the hero ribbon animates on its own next to text, so it needs a way to stop.
+describe('Landing hero animation', () => {
+  it('pauses and plays the ribbon and remembers the choice', async () => {
+    fetchMock.mockResolvedValue(json({ tiers }));
+    stubReducedMotion(false);
+    renderLanding();
+    const hero = await screen.findByTestId('hero');
+    expect(hero.getAttribute('data-paused')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Pause animation' }));
+    expect(screen.getByTestId('hero').getAttribute('data-paused')).toBe('true');
+    expect(window.localStorage.getItem(HERO_PAUSED_KEY)).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Play animation' }));
+    expect(screen.getByTestId('hero').getAttribute('data-paused')).toBe('false');
+    expect(window.localStorage.getItem(HERO_PAUSED_KEY)).toBeNull();
+  });
+
+  it('starts paused for a visitor who paused it before', async () => {
+    fetchMock.mockResolvedValue(json({ tiers }));
+    stubReducedMotion(false);
+    window.localStorage.setItem(HERO_PAUSED_KEY, '1');
+    renderLanding();
+    expect((await screen.findByTestId('hero')).getAttribute('data-paused')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Play animation' })).toBeTruthy();
+  });
+
+  it('still works when storage is blocked', async () => {
+    fetchMock.mockResolvedValue(json({ tiers }));
+    stubReducedMotion(false);
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    renderLanding();
+    await screen.findByTestId('hero');
+    fireEvent.click(screen.getByRole('button', { name: 'Pause animation' }));
+    expect(screen.getByTestId('hero').getAttribute('data-paused')).toBe('true');
+    get.mockRestore();
+    set.mockRestore();
+  });
+
+  it('hides the button when the system already holds the ribbon still', async () => {
+    fetchMock.mockResolvedValue(json({ tiers }));
+    stubReducedMotion(true);
+    renderLanding();
+    await screen.findByTestId('hero');
+    expect(screen.queryByRole('button', { name: /animation/ })).toBeNull();
+  });
 });
 
 describe('Landing', () => {
