@@ -669,8 +669,12 @@ export default function Studio() {
                   }}
                   aria-pressed={env.id === studio.activeEnvironment}
                   className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                    env.id === studio.activeEnvironment ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
-                  } ${!env.available ? 'opacity-40' : ''}`}
+                    env.id === studio.activeEnvironment
+                      ? 'bg-panel-2 text-ink'
+                      : env.available
+                        ? 'text-dim hover:text-ink'
+                        : 'cursor-not-allowed text-dim'
+                  }`}
                   title={env.available ? env.description : 'Available on Pro'}
                 >
                   {env.label}
