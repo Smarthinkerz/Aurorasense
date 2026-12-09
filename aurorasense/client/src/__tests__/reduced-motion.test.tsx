@@ -5,6 +5,7 @@ import ReactThreeTestRenderer from '@react-three/test-renderer';
 import { useThree, type RootState } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ENV_COMPONENTS } from '../three/environments';
+import { HeroAuroraScene } from '../three/SceneRoot';
 import { REDUCED_MOTION_QUERY, ReducedMotionContext, sceneTime, useReducedMotion } from '../lib/motion';
 import type { SensoryPoint, SynestheticMapping } from '../types';
 
@@ -156,6 +157,49 @@ describe('3D environments with reduced motion', () => {
     const first = await at(0.5);
     const later = await at(9.25);
     expect(later.pose).not.toEqual(first.pose);
+    await r.unmount();
+  });
+});
+
+describe('landing hero ribbon', () => {
+  async function ribbonAt(still: boolean) {
+    let state: RootState | null = null;
+    function Capture() {
+      state = useThree();
+      return null;
+    }
+    const r = await ReactThreeTestRenderer.create(
+      <>
+        <Capture />
+        <HeroAuroraScene still={still} />
+      </>,
+    );
+    const scene = r.scene.instance as THREE.Scene;
+    const at = async (seconds: number) => {
+      state!.clock.elapsedTime = seconds;
+      await r.advanceFrames(1, 0.016);
+      let z: number[] = [];
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) z = Array.from(m.geometry.attributes.position.array as Float32Array);
+      });
+      return z;
+    };
+    return { r, at };
+  }
+
+  it('holds still when paused or when motion is reduced', async () => {
+    const { r, at } = await ribbonAt(true);
+    const first = await at(0.5);
+    expect(first.length).toBeGreaterThan(0);
+    expect(await at(9.25)).toEqual(first);
+    await r.unmount();
+  });
+
+  it('waves for everyone else', async () => {
+    const { r, at } = await ribbonAt(false);
+    const first = await at(0.5);
+    expect(await at(9.25)).not.toEqual(first);
     await r.unmount();
   });
 });

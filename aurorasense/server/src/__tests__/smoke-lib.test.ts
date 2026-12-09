@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript helper shared with scripts/smoke.mjs
-import { isLocalUrl, isProblemMessage, smokeServerEnv, SMOKE_CSV } from '../../../scripts/smoke-lib.mjs';
+import { AXE_TAGS, axeProblems, isLocalUrl, isProblemMessage, smokeServerEnv, SMOKE_CSV } from '../../../scripts/smoke-lib.mjs';
 
 describe('browser smoke helpers', () => {
   it('lets only local and inline URLs through', () => {
@@ -39,5 +39,27 @@ describe('browser smoke helpers', () => {
     expect(header).toBe('city,sales,region');
     expect(rows.length).toBeGreaterThanOrEqual(5);
     for (const r of rows) expect(Number.isFinite(Number(r.split(',')[1]))).toBe(true);
+  });
+});
+
+describe('accessibility pass helpers', () => {
+  it('checks WCAG levels A and AA up to 2.2', () => {
+    expect(AXE_TAGS).toEqual(expect.arrayContaining(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']));
+  });
+
+  it('writes one readable line per violation', () => {
+    const lines = axeProblems('/studio', [
+      { id: 'button-name', impact: 'critical', help: 'Buttons must have discernible text', nodes: [{ target: ['body > button'] }, { target: ['#x'] }] },
+      { id: 'color-contrast', impact: 'serious', help: 'Elements must meet contrast', nodes: [] },
+    ]);
+    expect(lines).toEqual([
+      'accessibility on /studio: button-name (critical) on 2 element(s), first body > button: Buttons must have discernible text',
+      'accessibility on /studio: color-contrast (serious) on 0 element(s), first unknown element: Elements must meet contrast',
+    ]);
+  });
+
+  it('reports nothing for a clean page', () => {
+    expect(axeProblems('/', [])).toEqual([]);
+    expect(axeProblems('/', undefined)).toEqual([]);
   });
 });

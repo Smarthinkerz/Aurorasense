@@ -36,3 +36,23 @@ export function useSceneReducedMotion(): boolean {
 export function sceneTime(elapsed: number, reduced: boolean): number {
   return reduced ? 0 : elapsed;
 }
+
+/** Where the landing page remembers that the visitor paused the hero animation. */
+export const HERO_PAUSED_KEY = 'aurorasense.heroPaused';
+
+export function readHeroPaused(): boolean {
+  try {
+    return window.localStorage.getItem(HERO_PAUSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeHeroPaused(paused: boolean): void {
+  try {
+    if (paused) window.localStorage.setItem(HERO_PAUSED_KEY, '1');
+    else window.localStorage.removeItem(HERO_PAUSED_KEY);
+  } catch {
+    // Storage can be blocked; the choice then lasts for this visit only.
+  }
+}

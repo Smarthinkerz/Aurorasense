@@ -133,21 +133,35 @@ function AuroraRibbon() {
   );
 }
 
-export function HeroAurora() {
-  const reducedMotion = useReducedMotion();
+/** The ribbon and its lights. Exported so tests can drive frames without WebGL. */
+export function HeroAuroraScene({ still }: { still: boolean }) {
   return (
-    // With reduced motion the ribbon is drawn once as a still image.
+    <>
+      <ambientLight intensity={0.7} />
+      <pointLight position={[0, 8, 6]} intensity={1.2} color="#9d8cff" />
+      <ReducedMotionContext.Provider value={still}>
+        <AuroraRibbon />
+      </ReducedMotionContext.Provider>
+    </>
+  );
+}
+
+/**
+ * The landing hero. It holds still when the system asks for reduced motion or when the
+ * visitor pauses it with the button on the page (WCAG 2.2.2 Pause, Stop, Hide).
+ */
+export function HeroAurora({ paused = false }: { paused?: boolean }) {
+  const reducedMotion = useReducedMotion();
+  const still = reducedMotion || paused;
+  return (
+    // When still, the ribbon is drawn once as a still image.
     <Canvas
       dpr={[1, 1.5]}
       camera={{ position: [0, 6, 16], fov: 50 }}
       gl={{ antialias: true }}
-      frameloop={reducedMotion ? 'demand' : 'always'}
+      frameloop={still ? 'demand' : 'always'}
     >
-      <ambientLight intensity={0.7} />
-      <pointLight position={[0, 8, 6]} intensity={1.2} color="#9d8cff" />
-      <ReducedMotionContext.Provider value={reducedMotion}>
-        <AuroraRibbon />
-      </ReducedMotionContext.Provider>
+      <HeroAuroraScene still={still} />
     </Canvas>
   );
 }
