@@ -595,32 +595,33 @@ export default function Studio() {
             <ul className="mt-3 space-y-1">
               {studio.datasets.map((d) =>
                 confirmingId === d.id ? (
-                  <li
-                    key={d.id}
-                    role="group"
-                    aria-label={`Confirm delete ${d.name}`}
-                    className="rounded-lg bg-panel-2 px-3 py-2 text-sm"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') cancelDelete();
-                    }}
-                  >
-                    <p className="truncate text-ink">Delete "{d.name}"? This cannot be undone.</p>
-                    <div className="mt-2 flex gap-2">
-                      <button
-                        className="rounded px-2 py-1 text-xs text-magenta hover:underline disabled:opacity-50"
-                        onClick={() => void confirmDelete(d.id, d.name)}
-                        disabled={deleting}
-                      >
-                        {deleting ? 'Deleting…' : 'Delete'}
-                      </button>
-                      <button
-                        ref={cancelRef}
-                        className="rounded px-2 py-1 text-xs text-dim hover:text-ink"
-                        onClick={cancelDelete}
-                        disabled={deleting}
-                      >
-                        Cancel
-                      </button>
+                  <li key={d.id}>
+                    <div
+                      role="group"
+                      aria-label={`Confirm delete ${d.name}`}
+                      className="rounded-lg bg-panel-2 px-3 py-2 text-sm"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') cancelDelete();
+                      }}
+                    >
+                      <p className="truncate text-ink">Delete "{d.name}"? This cannot be undone.</p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          className="rounded px-2 py-1 text-xs text-magenta hover:underline disabled:opacity-50"
+                          onClick={() => void confirmDelete(d.id, d.name)}
+                          disabled={deleting}
+                        >
+                          {deleting ? 'Deleting…' : 'Delete'}
+                        </button>
+                        <button
+                          ref={cancelRef}
+                          className="rounded px-2 py-1 text-xs text-dim hover:text-ink"
+                          onClick={cancelDelete}
+                          disabled={deleting}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   </li>
                 ) : (
