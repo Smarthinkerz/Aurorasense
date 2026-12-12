@@ -118,6 +118,9 @@ describe('Studio', () => {
     expect(group.textContent).toContain('This cannot be undone.');
     expect(document.activeElement?.textContent).toBe('Cancel');
     expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false);
+    // The confirmation stays a list item, so the dataset list keeps valid list semantics.
+    expect(group.tagName).not.toBe('LI');
+    expect(group.parentElement?.tagName).toBe('LI');
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Confirm delete sales.csv' })).toBeNull());
@@ -466,6 +469,40 @@ describe('Studio', () => {
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 
+  it('moves lost keyboard focus to the new world after Generate world, or back to the button when it fails', async () => {
+    const mapping = { environment: 'datascape', points: [{ id: 1, label: 'A', note: 'C4' }], narrative: 'x' };
+    let fail = false;
+    route({
+      ...baseHandlers,
+      'POST /api/mappings/generate': () => (fail ? json({ error: 'Could not generate the scene.' }, 500) : json({ mapping })),
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ activeDatasetId: 'd1' }));
+
+    // Browsers drop focus to the page body when the focused button becomes disabled, so the
+    // click starts with focus on the body here (happy-dom keeps focus on disabled buttons).
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate world' }));
+    const world = await screen.findByRole('group', { name: /^Data world\./ });
+    await waitFor(() => expect(document.activeElement).toBe(world));
+
+    // Focus the user moved somewhere else stays there.
+    const play = screen.getByRole('button', { name: 'Play the data' });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate world' }));
+    play.focus();
+    await waitFor(() => expect(useStudio.getState().generating).toBe(false));
+    expect(document.activeElement).toBe(play);
+
+    // A failed generation with no world returns focus to the button.
+    act(() => useStudio.setState({ mapping: null }));
+    fail = true;
+    act(() => play.blur());
+    fireEvent.click(screen.getByRole('button', { name: 'Generate world' }));
+    await waitFor(() => expect(useStudio.getState().generating).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Generate world' })));
+  });
+
   it('shows the upgrade button only on the free tier and starts checkout for Pro', async () => {
     let checkoutBody: unknown = null;
     route({
@@ -640,6 +677,45 @@ describe('Studio', () => {
     expect(sent).toEqual({ content: 'month,revenue\nJan,120\nFeb,95', sourceType: 'csv', name: 'Q1' });
     expect(screen.queryByRole('form', { name: 'Paste data' })).toBeNull();
     expect(useStudio.getState().activeDatasetId).toBe('d3');
+  });
+
+  it('returns keyboard focus after a paste: to the paste button, or to the new dataset when that used the last upload', async () => {
+    let remaining = 2;
+    let added = 0;
+    route({
+      ...baseHandlers,
+      'GET /api/datasets': () =>
+        json({
+          datasets: [dataset, ...Array.from({ length: added }, (_, i) => ({ ...dataset, id: `p${i}`, name: `Pasted ${i}` }))],
+          uploadsRemaining: remaining,
+          tier: null,
+        }),
+      'POST /api/datasets': () => {
+        const res = { dataset: { ...dataset, id: `p${added}`, name: `Pasted ${added}` }, truncated: false };
+        added += 1;
+        remaining -= 1;
+        return json(res);
+      },
+    });
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const paste = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Or paste data' }));
+      const form = screen.getByRole('form', { name: 'Paste data' });
+      fireEvent.change(within(form).getByLabelText('Data'), { target: { value: 'a,b\n1,2' } });
+      fireEvent.submit(form);
+      await waitFor(() => expect(screen.queryByRole('form', { name: 'Paste data' })).toBeNull());
+    };
+
+    await paste();
+    const toggle = screen.getByRole('button', { name: 'Or paste data' });
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+
+    // The second paste uses the last free upload, so the paste button stays disabled.
+    await paste();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Or paste data' }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Pasted 1/ })));
+    expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps the paste panel open and shows the server error when parsing fails', async () => {

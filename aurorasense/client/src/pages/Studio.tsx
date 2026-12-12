@@ -35,6 +35,15 @@ export default function Studio() {
       : null;
   // Free plans have a monthly cap. Say so before a file is picked instead of after it is sent.
   const atUploadLimit = studio.uploadsRemaining !== null && studio.uploadsRemaining <= 0;
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const datasetListRef = useRef<HTMLUListElement>(null);
+  /**
+   * Where keyboard focus should go once an upload or paste settles. The target button is disabled
+   * while parsing (which drops focus), so focusing it in a timer can race the re-render and land on
+   * the page body. An effect after every render waits until it is enabled again. When the last free
+   * upload was just used the button stays disabled, so focus goes to the dataset that was just added.
+   */
+  const pendingFocus = useRef<'upload' | 'paste' | null>(null);
 
   useEffect(() => {
     void studio.loadDatasets();
@@ -77,10 +86,10 @@ export default function Studio() {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (!file) return;
-      await uploadFile(file);
-      // The upload button is disabled while parsing, which drops focus. Return it so
+      // The upload button is disabled while parsing, which drops focus. Return it afterwards so
       // keyboard users can hear the result and pick another file.
-      requestAnimationFrame(() => uploadButtonRef.current?.focus());
+      pendingFocus.current = 'upload';
+      await uploadFile(file);
     },
     [uploadFile],
   );
@@ -155,10 +164,19 @@ export default function Studio() {
   const detectedFormat = detectFormat(pasteText);
 
   const closePaste = useCallback(() => {
+    pendingFocus.current = 'paste';
     setPasteOpen(false);
     setPasteError(null);
-    requestAnimationFrame(() => pasteToggleRef.current?.focus());
   }, []);
+
+  useEffect(() => {
+    const want = pendingFocus.current;
+    if (!want || uploading) return;
+    pendingFocus.current = null;
+    const target = want === 'upload' ? uploadButtonRef.current : pasteToggleRef.current;
+    if (target && !target.disabled) target.focus();
+    else datasetListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+  });
 
   const onPasteSubmit = useCallback(
     async (e: FormEvent) => {
@@ -198,7 +216,6 @@ export default function Studio() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
 
   // Start on Cancel so a stray Enter never deletes data.
@@ -429,6 +446,24 @@ export default function Studio() {
 
   // On narrow screens the world sits below the controls, so bring it into view once it is ready.
   const mainRef = useRef<HTMLElement | null>(null);
+  const worldRef = useRef<HTMLDivElement | null>(null);
+  const generateButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Generate world is disabled while composing, which drops keyboard focus to the page. When it
+  // finishes and focus is still lost, move it to the new world (whose label explains the arrow
+  // keys), or back to the button if generation failed. Focus the user moved elsewhere stays put.
+  const wasGenerating = useRef(false);
+  useEffect(() => {
+    if (studio.generating) {
+      wasGenerating.current = true;
+      return;
+    }
+    if (!wasGenerating.current) return;
+    wasGenerating.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && !(active as HTMLButtonElement).disabled) return;
+    (worldRef.current ?? generateButtonRef.current)?.focus();
+  }, [studio.generating]);
+
   const generateWorld = useCallback(async () => {
     await studio.generate();
     const narrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches;
@@ -592,35 +627,36 @@ export default function Studio() {
                 </button>
               </form>
             )}
-            <ul className="mt-3 space-y-1">
+            <ul ref={datasetListRef} className="mt-3 space-y-1">
               {studio.datasets.map((d) =>
                 confirmingId === d.id ? (
-                  <li
-                    key={d.id}
-                    role="group"
-                    aria-label={`Confirm delete ${d.name}`}
-                    className="rounded-lg bg-panel-2 px-3 py-2 text-sm"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') cancelDelete();
-                    }}
-                  >
-                    <p className="truncate text-ink">Delete "{d.name}"? This cannot be undone.</p>
-                    <div className="mt-2 flex gap-2">
-                      <button
-                        className="rounded px-2 py-1 text-xs text-magenta hover:underline disabled:opacity-50"
-                        onClick={() => void confirmDelete(d.id, d.name)}
-                        disabled={deleting}
-                      >
-                        {deleting ? 'Deleting…' : 'Delete'}
-                      </button>
-                      <button
-                        ref={cancelRef}
-                        className="rounded px-2 py-1 text-xs text-dim hover:text-ink"
-                        onClick={cancelDelete}
-                        disabled={deleting}
-                      >
-                        Cancel
-                      </button>
+                  <li key={d.id}>
+                    <div
+                      role="group"
+                      aria-label={`Confirm delete ${d.name}`}
+                      className="rounded-lg bg-panel-2 px-3 py-2 text-sm"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') cancelDelete();
+                      }}
+                    >
+                      <p className="truncate text-ink">Delete "{d.name}"? This cannot be undone.</p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          className="rounded px-2 py-1 text-xs text-magenta hover:underline disabled:opacity-50"
+                          onClick={() => void confirmDelete(d.id, d.name)}
+                          disabled={deleting}
+                        >
+                          {deleting ? 'Deleting…' : 'Delete'}
+                        </button>
+                        <button
+                          ref={cancelRef}
+                          className="rounded px-2 py-1 text-xs text-dim hover:text-ink"
+                          onClick={cancelDelete}
+                          disabled={deleting}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   </li>
                 ) : (
@@ -704,6 +740,7 @@ export default function Studio() {
           </section>
 
           <button
+            ref={generateButtonRef}
             className="btn-primary w-full"
             disabled={!studio.activeDatasetId || studio.generating}
             onClick={() => void generateWorld()}
@@ -737,6 +774,7 @@ export default function Studio() {
         <main id="main" ref={mainRef} className="relative min-h-[70vh] min-w-0 flex-1 md:min-h-0">
           {studio.mapping ? (
             <div
+              ref={worldRef}
               className="absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-aurora"
               tabIndex={0}
               role="group"

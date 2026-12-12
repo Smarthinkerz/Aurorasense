@@ -7,7 +7,7 @@
 // then drives Chromium through every page and the core journey: register, skip the quiz,
 // paste a dataset, generate a world and play it. Fails on any console error, any Content
 // Security Policy block, any failed page load, any request that would leave this machine
-// (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page. Payments and narration are switched off for the run.
+// (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page or a dynamic state. Payments and narration are switched off for the run.
 //
 // Needs Playwright with Chromium (npx playwright install chromium). It is not a project
 // dependency, so a normal install stays small.
@@ -84,6 +84,125 @@ async function checkA11y(page, label) {
   return axeProblems(label, violations);
 }
 
+/** What has focus right now, as "tag#id name" so the keyboard journey can find controls and report where focus went. */
+async function focused(page) {
+  return page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    const name = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+    const type = el.getAttribute('type') ? `[type=${el.getAttribute('type')}]` : '';
+    return `${el.tagName.toLowerCase()}${type}${el.id ? '#' + el.id : ''} ${name}`.slice(0, 120);
+  });
+}
+
+/**
+ * Presses Tab until the focused control matches, as a keyboard user would. Throws with a readable
+ * reason when the control cannot be reached, so an unreachable control fails the run.
+ */
+async function tabTo(page, match, label, maxTabs = 80) {
+  for (let i = 0; i < maxTabs; i++) {
+    await page.keyboard.press('Tab');
+    const now = await focused(page);
+    if (now && match.test(now)) return;
+  }
+  throw new Error(`keyboard: could not reach ${label} with Tab (last focus: ${(await focused(page)) ?? 'page body'})`);
+}
+
+/** After a key press acts on a control, focus must still be on something, not dropped to the page body. */
+async function keepsFocus(page, after) {
+  await page.waitForTimeout(150);
+  if ((await focused(page)) === null) throw new Error(`keyboard: focus was lost to the page body after ${after}`);
+}
+
+/** Register, skip the quiz, paste data, generate, play and step points using only the keyboard. */
+async function keyboardJourney(browser, base, isLocalUrl, problems) {
+  const context = await browser.newContext();
+  await context.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLocalUrl(url)) return route.continue();
+    problems.push(`blocked an outbound request (keyboard journey): ${url}`);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => problems.push(`page error on ${page.url()} (keyboard journey): ${err.message}`));
+  const press = async (key, after) => {
+    await page.keyboard.press(key);
+    await keepsFocus(page, after);
+  };
+  try {
+    await page.goto(base + '/auth', { waitUntil: 'networkidle' });
+    await tabTo(page, /^button\[type=button\] Create account$/, 'the Create account switch');
+    await press('Enter', 'switching to Create account');
+    await tabTo(page, /#auth-name /, 'the name field');
+    await page.keyboard.type('Keyboard Smoke');
+    await tabTo(page, /#auth-email /, 'the email field');
+    await page.keyboard.type(`keyboard-${Date.now()}@example.com`);
+    await tabTo(page, /#auth-password /, 'the password field');
+    await page.keyboard.type(`Keys-${crypto.randomBytes(8).toString('hex')}`);
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
+
+    if (/\/onboarding/.test(page.url())) {
+      await page.locator('#quiz-question').waitFor({ timeout: 5_000 });
+      // Answer the first question with the arrow keys and Space, then skip the rest.
+      const first = await page.locator('#quiz-question').textContent();
+      await tabTo(page, /^button\[type=button\] /, 'the first quiz answer', 1);
+      await press('ArrowDown', 'moving between quiz answers');
+      await page.keyboard.press('Space');
+      await page.waitForFunction((q) => document.querySelector('#quiz-question')?.textContent !== q, first, { timeout: 5_000 });
+      await keepsFocus(page, 'answering a quiz question');
+      await tabTo(page, /Skip for now$/, 'Skip for now');
+      await page.keyboard.press('Enter');
+      await page.waitForURL(/\/studio/, { timeout: 10_000 });
+    }
+
+    await page.waitForLoadState('networkidle');
+    await tabTo(page, /Or paste data$/, 'Or paste data');
+    await page.keyboard.press('Space');
+    await page.locator('#paste-panel textarea').waitFor({ timeout: 5_000 });
+    if (!/^textarea/.test((await focused(page)) ?? '')) throw new Error('keyboard: opening the paste panel did not move focus to the data box');
+    await page.keyboard.type(SMOKE_CSV);
+    await tabTo(page, /Add pasted data$/, 'Add pasted data');
+    await page.keyboard.press('Enter');
+    await page.locator('#paste-panel').waitFor({ state: 'detached', timeout: 10_000 });
+    await keepsFocus(page, 'adding pasted data');
+
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Generate world' && !b.disabled),
+      null,
+      { timeout: 10_000 },
+    );
+    await tabTo(page, /Generate world$/, 'Generate world');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /Play the data/.test(b.textContent || '') && !b.disabled),
+      null,
+      { timeout: 15_000 },
+    );
+    await keepsFocus(page, 'Generate world finished');
+    await tabTo(page, /Play the data$/, 'Play the data');
+    await press('Space', 'Play the data');
+    await page.getByRole('button', { name: /Pause sonification/ }).waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(800);
+    if (!/Pause sonification$/.test((await focused(page)) ?? '')) throw new Error('keyboard: focus left the play button while the data played');
+    await press('Space', 'Pause sonification');
+
+    await tabTo(page, /^div Data world\./, 'the data world');
+    await press('ArrowRight', 'the first arrow key on the data world');
+    await page.keyboard.press('ArrowRight');
+    const status = await page.getByRole('status').filter({ hasText: /^Point / }).first().textContent({ timeout: 5_000 });
+    if (!/^Point 2 of \d+/.test(status ?? '')) throw new Error(`keyboard: two arrow presses should select point 2, status said "${status}"`);
+    await page.keyboard.press('ArrowLeft');
+    const back = await page.getByRole('status').filter({ hasText: /^Point / }).first().textContent({ timeout: 5_000 });
+    if (!/^Point 1 of \d+/.test(back ?? '')) throw new Error(`keyboard: the left arrow should go back to point 1, status said "${back}"`);
+    await keepsFocus(page, 'stepping through points');
+  } catch (err) {
+    problems.push(`keyboard journey stopped: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(clientIndex)) {
     console.error('smoke: build output missing. Run npm run build first.');
@@ -158,12 +277,35 @@ async function main() {
       if (!res || res.status() !== 200) problems.push(`${p} answered ${res ? res.status() : 'nothing'}`);
       problems.push(...(await checkA11y(page, p)));
     }
+
+    // Account page with its dynamic parts open: a password mismatch error and the delete confirmation.
+    await page.locator('#current-password').fill('not-the-password');
+    await page.locator('#new-password').fill('first-new-password');
+    await page.locator('#confirm-password').fill('second-new-password');
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await page.locator('#password-error').waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    await page.locator('#delete-password').waitFor({ timeout: 5_000 });
+    problems.push(...(await checkA11y(page, '/account with a password error and the delete confirmation open')));
+
+    // Onboarding quiz part way through (question 2, with Back enabled).
+    await page.goto(base + '/onboarding', { waitUntil: 'networkidle' });
+    await page.locator('#quiz-question').waitFor({ timeout: 5_000 });
+    const firstQuestion = await page.locator('#quiz-question').textContent();
+    await page.getByRole('group', { name: firstQuestion ?? '' }).getByRole('button').first().click();
+    await page.waitForFunction((q) => document.querySelector('#quiz-question')?.textContent !== q, firstQuestion, {
+      timeout: 5_000,
+    });
+    problems.push(...(await checkA11y(page, '/onboarding on question 2')));
     await page.goto(base + '/onboarding', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Skip for now' }).click();
     await page.waitForURL(/\/studio/, { timeout: 10_000 });
 
-    // Paste a dataset, generate a world, play it.
+    // Paste a dataset, generate a world, play it. An empty paste first shows the paste error.
     await page.getByRole('button', { name: 'Or paste data' }).click();
+    await page.getByRole('button', { name: 'Add pasted data' }).click();
+    await page.locator('#paste-error').waitFor({ timeout: 5_000 });
+    problems.push(...(await checkA11y(page, '/studio with the paste panel showing an error')));
     await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
     await page.getByRole('button', { name: 'Add pasted data' }).click();
     const generate = page.getByRole('button', { name: 'Generate world' });
@@ -186,6 +328,12 @@ async function main() {
     await page.getByRole('button', { name: /Pause sonification/ }).click();
     await page.getByRole('button', { name: 'Next point' }).click();
     problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
+
+    // The delete confirmation for a dataset, then Cancel keeps it.
+    await page.locator('button[aria-label^="Delete "]').first().click();
+    await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ timeout: 5_000 });
+    problems.push(...(await checkA11y(page, '/studio with the delete confirmation open')));
+    await page.getByRole('button', { name: 'Cancel' }).click();
 
     // With the system set to reduce motion, the world and the landing hero hold still.
     const still = async (label) => {
@@ -225,9 +373,31 @@ async function main() {
     await page.getByRole('button', { name: 'Play animation' }).waitFor({ timeout: 5_000 });
     await page.getByRole('button', { name: 'Play animation' }).click();
 
+    // Use the rest of the free uploads so the upload limit notice shows.
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    for (let i = 0; i < 5 && (await page.getByTestId('upload-limit').count()) === 0; i++) {
+      await page.getByRole('button', { name: 'Or paste data' }).click();
+      await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
+      await page.getByRole('button', { name: 'Add pasted data' }).click();
+      await page.waitForFunction(
+        () => !document.querySelector('#paste-panel') || !!document.querySelector('#paste-error'),
+        null,
+        { timeout: 10_000 },
+      );
+      if (await page.locator('#paste-error').count()) break;
+    }
+    if ((await page.getByTestId('upload-limit').count()) === 0) {
+      problems.push('the upload limit notice never showed after using the free uploads');
+    } else {
+      problems.push(...(await checkA11y(page, '/studio with the upload limit notice')));
+    }
+
     // Reload a deep link so the SPA fallback is exercised in production.
     const deep = await page.goto(base + '/studio', { waitUntil: 'networkidle' });
     if (!deep || deep.status() !== 200) problems.push('/studio reload did not answer 200');
+
+    // The same core journey with the keyboard only, as a fresh account.
+    await keyboardJourney(browser, base, isLocalUrl, problems);
   } catch (err) {
     problems.push(`journey stopped: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
