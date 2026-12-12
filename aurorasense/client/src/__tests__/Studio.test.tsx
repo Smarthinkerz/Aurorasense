@@ -118,6 +118,9 @@ describe('Studio', () => {
     expect(group.textContent).toContain('This cannot be undone.');
     expect(document.activeElement?.textContent).toBe('Cancel');
     expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false);
+    // The confirmation stays a list item, so the dataset list keeps valid list semantics.
+    expect(group.tagName).not.toBe('LI');
+    expect(group.parentElement?.tagName).toBe('LI');
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Confirm delete sales.csv' })).toBeNull());

@@ -7,7 +7,7 @@
 // then drives Chromium through every page and the core journey: register, skip the quiz,
 // paste a dataset, generate a world and play it. Fails on any console error, any Content
 // Security Policy block, any failed page load, any request that would leave this machine
-// (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page. Payments and narration are switched off for the run.
+// (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page or a dynamic state. Payments and narration are switched off for the run.
 //
 // Needs Playwright with Chromium (npx playwright install chromium). It is not a project
 // dependency, so a normal install stays small.
@@ -158,12 +158,35 @@ async function main() {
       if (!res || res.status() !== 200) problems.push(`${p} answered ${res ? res.status() : 'nothing'}`);
       problems.push(...(await checkA11y(page, p)));
     }
+
+    // Account page with its dynamic parts open: a password mismatch error and the delete confirmation.
+    await page.locator('#current-password').fill('not-the-password');
+    await page.locator('#new-password').fill('first-new-password');
+    await page.locator('#confirm-password').fill('second-new-password');
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await page.locator('#password-error').waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    await page.locator('#delete-password').waitFor({ timeout: 5_000 });
+    problems.push(...(await checkA11y(page, '/account with a password error and the delete confirmation open')));
+
+    // Onboarding quiz part way through (question 2, with Back enabled).
+    await page.goto(base + '/onboarding', { waitUntil: 'networkidle' });
+    await page.locator('#quiz-question').waitFor({ timeout: 5_000 });
+    const firstQuestion = await page.locator('#quiz-question').textContent();
+    await page.getByRole('group', { name: firstQuestion ?? '' }).getByRole('button').first().click();
+    await page.waitForFunction((q) => document.querySelector('#quiz-question')?.textContent !== q, firstQuestion, {
+      timeout: 5_000,
+    });
+    problems.push(...(await checkA11y(page, '/onboarding on question 2')));
     await page.goto(base + '/onboarding', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Skip for now' }).click();
     await page.waitForURL(/\/studio/, { timeout: 10_000 });
 
-    // Paste a dataset, generate a world, play it.
+    // Paste a dataset, generate a world, play it. An empty paste first shows the paste error.
     await page.getByRole('button', { name: 'Or paste data' }).click();
+    await page.getByRole('button', { name: 'Add pasted data' }).click();
+    await page.locator('#paste-error').waitFor({ timeout: 5_000 });
+    problems.push(...(await checkA11y(page, '/studio with the paste panel showing an error')));
     await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
     await page.getByRole('button', { name: 'Add pasted data' }).click();
     const generate = page.getByRole('button', { name: 'Generate world' });
@@ -186,6 +209,12 @@ async function main() {
     await page.getByRole('button', { name: /Pause sonification/ }).click();
     await page.getByRole('button', { name: 'Next point' }).click();
     problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
+
+    // The delete confirmation for a dataset, then Cancel keeps it.
+    await page.locator('button[aria-label^="Delete "]').first().click();
+    await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ timeout: 5_000 });
+    problems.push(...(await checkA11y(page, '/studio with the delete confirmation open')));
+    await page.getByRole('button', { name: 'Cancel' }).click();
 
     // With the system set to reduce motion, the world and the landing hero hold still.
     const still = async (label) => {
@@ -224,6 +253,25 @@ async function main() {
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Play animation' }).waitFor({ timeout: 5_000 });
     await page.getByRole('button', { name: 'Play animation' }).click();
+
+    // Use the rest of the free uploads so the upload limit notice shows.
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    for (let i = 0; i < 5 && (await page.getByTestId('upload-limit').count()) === 0; i++) {
+      await page.getByRole('button', { name: 'Or paste data' }).click();
+      await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
+      await page.getByRole('button', { name: 'Add pasted data' }).click();
+      await page.waitForFunction(
+        () => !document.querySelector('#paste-panel') || !!document.querySelector('#paste-error'),
+        null,
+        { timeout: 10_000 },
+      );
+      if (await page.locator('#paste-error').count()) break;
+    }
+    if ((await page.getByTestId('upload-limit').count()) === 0) {
+      problems.push('the upload limit notice never showed after using the free uploads');
+    } else {
+      problems.push(...(await checkA11y(page, '/studio with the upload limit notice')));
+    }
 
     // Reload a deep link so the SPA fallback is exercised in production.
     const deep = await page.goto(base + '/studio', { waitUntil: 'networkidle' });
