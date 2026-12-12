@@ -203,12 +203,95 @@ async function keyboardJourney(browser, base, isLocalUrl, problems) {
   }
 }
 
+/**
+ * Problems a phone user would hit on the current page: sideways scrolling, and listed controls
+ * that are off screen sideways or covered by something else (such as the 3D canvas).
+ */
+async function phoneLayoutProblems(page, label, controls = []) {
+  const found = [];
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 1) found.push(`phone: ${label} scrolls sideways by ${overflow}px`);
+  for (const name of controls) {
+    const button = page.getByRole('button', { name, exact: true }).first();
+    if ((await button.count()) === 0) {
+      found.push(`phone: ${label} has no "${name}" button`);
+      continue;
+    }
+    await button.scrollIntoViewIfNeeded();
+    const hit = await button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return 'has no size';
+      if (r.left < 0 || r.right > window.innerWidth + 1) return 'is off screen sideways';
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return top && (top === el || el.contains(top)) ? null : `is covered by ${top ? top.tagName.toLowerCase() : 'nothing'}`;
+    });
+    if (hit) found.push(`phone: "${name}" on ${label} ${hit}`);
+  }
+  return found;
+}
+
+/** The core journey at a phone size with touch: no sideways scrolling and no covered controls. */
+async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
+  const context = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined });
+  await context.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLocalUrl(url)) return route.continue();
+    problems.push(`blocked an outbound request (phone journey): ${url}`);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => problems.push(`page error on ${page.url()} (phone journey): ${err.message}`));
+  try {
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    problems.push(...(await phoneLayoutProblems(page, '/')));
+    await page.goto(base + '/auth?mode=register', { waitUntil: 'networkidle' });
+    problems.push(...(await phoneLayoutProblems(page, '/auth')));
+    await page.locator('#auth-name').fill('Phone Smoke');
+    await page.locator('#auth-email').fill(`phone-${Date.now()}@example.com`);
+    await page.locator('#auth-password').fill(`Phone-${crypto.randomBytes(8).toString('hex')}`);
+    await page.locator('form button[type="submit"]').tap();
+    await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
+    for (const p of ['/onboarding', '/account']) {
+      await page.goto(base + p, { waitUntil: 'networkidle' });
+      problems.push(...(await phoneLayoutProblems(page, p)));
+    }
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Or paste data' }).tap();
+    await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
+    await page.getByRole('button', { name: 'Add pasted data' }).tap();
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Generate world' && !b.disabled),
+      null,
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: 'Generate world' }).tap();
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /Play the data/.test(b.textContent || '') && !b.disabled),
+      null,
+      { timeout: 15_000 },
+    );
+    problems.push(
+      ...(await phoneLayoutProblems(page, '/studio with a world', ['Generate world', 'Play the data', 'Previous point', 'Next point'])),
+    );
+    await page.getByRole('button', { name: 'Play the data' }).tap();
+    await page.getByRole('button', { name: /Pause sonification/ }).waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: /Pause sonification/ }).tap();
+    await page.getByRole('button', { name: 'Next point' }).tap();
+    const status = await page.getByRole('status').filter({ hasText: /^Point / }).first().textContent({ timeout: 5_000 });
+    if (!/^Point 1 of \d+/.test(status ?? '')) problems.push(`phone: tapping Next point should select point 1, status said "${status}"`);
+  } catch (err) {
+    problems.push(`phone journey stopped: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(clientIndex)) {
     console.error('smoke: build output missing. Run npm run build first.');
     process.exit(2);
   }
-  const { chromium } = await loadPlaywright();
+  const { chromium, devices } = await loadPlaywright();
 
   const port = await freePort();
   const base = `http://localhost:${port}`;
@@ -398,6 +481,9 @@ async function main() {
 
     // The same core journey with the keyboard only, as a fresh account.
     await keyboardJourney(browser, base, isLocalUrl, problems);
+
+    // The core journey again at a phone size with touch.
+    await phoneJourney(browser, devices, base, isLocalUrl, problems);
   } catch (err) {
     problems.push(`journey stopped: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
