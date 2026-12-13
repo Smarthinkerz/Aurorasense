@@ -19,7 +19,7 @@ export type Environment = 'datascape' | 'neuralweb' | 'ocean' | 'cosmic' | 'geom
 export const ENVIRONMENTS: { id: Environment; label: string; description: string }[] = [
   { id: 'datascape', label: 'DataScape', description: 'Rolling terrain where elevation encodes value' },
   { id: 'neuralweb', label: 'Neural Web', description: 'Interconnected nodes revealing relationships' },
-  { id: 'ocean', label: 'Ocean Depths', description: 'Descend through layers — depth is time or category' },
+  { id: 'ocean', label: 'Ocean Depths', description: 'Descend through layers where depth is time or category' },
   { id: 'cosmic', label: 'Cosmic Field', description: 'Records as star systems in navigable space' },
   { id: 'geometric', label: 'Abstract Geometric', description: 'Pure mathematical spatial form' },
 ];
@@ -288,11 +288,11 @@ function buildNarrative(
   const parts = [`${pointCount} points rendered in ${envName}.`];
   if (dims.y) parts.push(`Height and pitch follow "${dims.y}".`);
   if (dims.x) parts.push(`Position along the horizon follows "${dims.x}".`);
-  if (dims.color) parts.push(`Colour is keyed to "${dims.color}".`);
+  if (dims.color) parts.push(`Color is keyed to "${dims.color}".`);
   const numeric = columns.filter((c) => c.kind === 'numeric');
   if (numeric[0]?.mean !== undefined) {
     parts.push(
-      `"${numeric[0].name}" ranges ${round(numeric[0].min!)}–${round(numeric[0].max!)} (mean ${round(numeric[0].mean)}).`,
+      `"${numeric[0].name}" ranges from ${round(numeric[0].min!)} to ${round(numeric[0].max!)} (mean ${round(numeric[0].mean)}).`,
     );
   }
   return parts.join(' ');
