@@ -211,10 +211,12 @@ async function phoneLayoutProblems(page, label, controls = []) {
   const found = [];
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 1) found.push(`phone: ${label} scrolls sideways by ${overflow}px`);
-  for (const name of controls) {
-    const button = page.getByRole('button', { name, exact: true }).first();
+  for (const control of controls) {
+    // A plain string is a button name; { role, name } checks another kind of control, such as a link.
+    const { role, name } = typeof control === 'string' ? { role: 'button', name: control } : control;
+    const button = page.getByRole(role, { name, exact: true }).first();
     if ((await button.count()) === 0) {
-      found.push(`phone: ${label} has no "${name}" button`);
+      found.push(`phone: ${label} has no "${name}" ${role}`);
       continue;
     }
     await button.scrollIntoViewIfNeeded();
@@ -230,7 +232,10 @@ async function phoneLayoutProblems(page, label, controls = []) {
   return found;
 }
 
-/** The core journey at a phone size with touch: no sideways scrolling and no covered controls. */
+/**
+ * The core journey at a phone size with touch: no sideways scrolling, no covered controls, and
+ * the axe pass again at this size (small screens change layout, reflow and target sizes).
+ */
 async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
   const context = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined });
   await context.route('**/*', (route) => {
@@ -244,8 +249,22 @@ async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
   try {
     await page.goto(base + '/', { waitUntil: 'networkidle' });
     problems.push(...(await phoneLayoutProblems(page, '/')));
+    problems.push(...(await checkA11y(page, '/ at phone size')));
+    // The pricing cards stack on a phone; each plan's button must still be reachable and uncovered.
+    await page.locator('#pricing').scrollIntoViewIfNeeded();
+    await page.getByRole('list', { name: 'Plans' }).getByRole('listitem').first().waitFor({ timeout: 5_000 });
+    const planLinks = await page.getByRole('list', { name: 'Plans' }).getByRole('link').allTextContents();
+    if (planLinks.length === 0) problems.push('phone: the Pricing section shows no plan buttons');
+    problems.push(
+      ...(await phoneLayoutProblems(
+        page,
+        '/ Pricing',
+        planLinks.map((name) => ({ role: 'link', name: name.trim() })),
+      )),
+    );
     await page.goto(base + '/auth?mode=register', { waitUntil: 'networkidle' });
     problems.push(...(await phoneLayoutProblems(page, '/auth')));
+    problems.push(...(await checkA11y(page, '/auth at phone size')));
     await page.locator('#auth-name').fill('Phone Smoke');
     await page.locator('#auth-email').fill(`phone-${Date.now()}@example.com`);
     await page.locator('#auth-password').fill(`Phone-${crypto.randomBytes(8).toString('hex')}`);
@@ -254,9 +273,14 @@ async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
     for (const p of ['/onboarding', '/account']) {
       await page.goto(base + p, { waitUntil: 'networkidle' });
       problems.push(...(await phoneLayoutProblems(page, p)));
+      problems.push(...(await checkA11y(page, `${p} at phone size`)));
     }
     await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    problems.push(...(await checkA11y(page, '/studio at phone size')));
     await page.getByRole('button', { name: 'Or paste data' }).tap();
+    await page.locator('#paste-panel textarea').waitFor({ timeout: 5_000 });
+    problems.push(...(await phoneLayoutProblems(page, '/studio with the paste panel open', ['Add pasted data'])));
+    problems.push(...(await checkA11y(page, '/studio with the paste panel open at phone size')));
     await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
     await page.getByRole('button', { name: 'Add pasted data' }).tap();
     await page.waitForFunction(
@@ -273,6 +297,7 @@ async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
     problems.push(
       ...(await phoneLayoutProblems(page, '/studio with a world', ['Generate world', 'Play the data', 'Previous point', 'Next point'])),
     );
+    problems.push(...(await checkA11y(page, '/studio with a world at phone size')));
     await page.getByRole('button', { name: 'Play the data' }).tap();
     await page.getByRole('button', { name: /Pause sonification/ }).waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: /Pause sonification/ }).tap();
