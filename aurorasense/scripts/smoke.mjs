@@ -544,6 +544,20 @@ async function main() {
     problems.push(...(await announcedOnce(page, '/studio with a selected point', /^Point 1 of \d+/)));
     problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
 
+    // Export image downloads a PNG and says so once; a Pro only control pressed by a free user explains itself once.
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 5_000 }),
+      page.getByRole('button', { name: 'Export image' }).click(),
+    ]);
+    if (!/^aurorasense-.+\.png$/.test(download.suggestedFilename())) {
+      problems.push(`Export image saved ${download.suggestedFilename()} instead of an aurorasense PNG`);
+    }
+    problems.push(...(await announcedOnce(page, '/studio after Export image', /^Image exported\.$/)));
+    await page.getByRole('button', { name: /^Record video/ }).click();
+    problems.push(
+      ...(await announcedOnce(page, '/studio after Record video on the free plan', /^Video capture is a Pro feature\. Image export is free\.$/)),
+    );
+
     // The delete confirmation for a dataset, then Cancel keeps it.
     await page.locator('button[aria-label^="Delete "]').first().click();
     await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ timeout: 5_000 });

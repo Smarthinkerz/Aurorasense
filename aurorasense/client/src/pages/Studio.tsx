@@ -1,4 +1,4 @@
-import { ChangeEvent, DragEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, DragEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { io, type Socket } from 'socket.io-client';
 import { api, tokenStore, ApiError } from '../lib/api';
@@ -26,7 +26,13 @@ export default function Studio() {
   const studio = useStudio();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Each message gets a sequence number so the same message twice in a row (pressing a Pro
+  // only control again, say) is inserted afresh and announced again instead of ignored.
+  const [noticeState, setNotice] = useReducer(
+    (s: { text: string | null; seq: number }, text: string | null) => ({ text, seq: s.seq + 1 }),
+    { text: null, seq: 0 },
+  );
+  const notice = noticeState.text;
   const fileInput = useRef<HTMLInputElement>(null);
   const { playing, cursor, toggle, playPoint } = useSonification(studio.mapping);
   const nowPlayingLabel =
@@ -325,6 +331,7 @@ export default function Studio() {
     a.download = `aurorasense-${studio.activeEnvironment}.png`;
     a.href = canvas.toDataURL('image/png');
     a.click();
+    setNotice('Image exported.');
     void api.post('/analytics/events', { type: 'export_png' });
   }, [studio.activeEnvironment]);
 
@@ -901,7 +908,9 @@ export default function Studio() {
             live region so screen readers hear "Playing the data." once instead of every label. */}
         <div className="min-w-0 flex-1 break-words text-right text-xs text-dim">
           <span role="status" aria-live="polite" className={nowPlayingLabel !== null ? 'sr-only' : undefined}>
-            {playing ? 'Playing the data.' : (studio.error ?? notice ?? studio.mapping?.narrative ?? '')}
+            <span key={noticeState.seq}>
+              {playing ? 'Playing the data.' : (studio.error ?? notice ?? studio.mapping?.narrative ?? '')}
+            </span>
           </span>
           {nowPlayingLabel !== null && <span aria-hidden="true">playing: {nowPlayingLabel}</span>}
         </div>
