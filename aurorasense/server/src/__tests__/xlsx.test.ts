@@ -117,7 +117,9 @@ describe('readXlsx', () => {
     const buf = build(sheet(''), { 'xl/worksheets/data.xml': huge });
     expect(buf.length).toBeLessThan(1024 * 1024);
     expect(() => readXlsx(buf, 10)).toThrow(/too large to read once unpacked/);
-  });
+    // Compressing the large fixture is slow on shared CI runners with coverage on (it took just
+    // over 5 seconds once), so this test gets more time than the default.
+  }, 30_000);
 
   it('reads a workbook saved by a real spreadsheet library', () => {
     const buf = fs.readFileSync(path.join(here, 'fixtures/sales-openpyxl.xlsx'));

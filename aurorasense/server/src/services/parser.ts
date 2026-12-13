@@ -50,6 +50,9 @@ function isDateLike(v: string): boolean {
   return !Number.isNaN(t);
 }
 
+/** A problem with the data itself. Its message is written for the person who uploaded it. */
+export class ParseError extends Error {}
+
 /**
  * Turns a csv-parse error into a sentence a customer can act on. The library's own
  * messages name internal options ("record delimiter", "trimable character").
@@ -89,7 +92,7 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
     to: maxRows + 1,
     });
   } catch (err) {
-    throw new Error(csvErrorMessage(err));
+    throw new ParseError(csvErrorMessage(err));
   }
   const truncated = records.length > maxRows;
   return { ...analyze(records.slice(0, maxRows)), truncated };
@@ -100,7 +103,7 @@ export function parseJson(text: string, maxRows: number): ParsedDataset {
   try {
     value = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
-    throw new Error('That is not valid JSON. Check for missing quotes, commas or brackets.');
+    throw new ParseError('That is not valid JSON. Check for missing quotes, commas or brackets.');
   }
   let arr: unknown[];
   if (Array.isArray(value)) arr = value;
@@ -109,7 +112,7 @@ export function parseJson(text: string, maxRows: number): ParsedDataset {
     const firstArray = Object.values(value).find((v) => Array.isArray(v));
     arr = (firstArray as unknown[]) ?? [value];
   } else {
-    throw new Error('JSON must be an array of objects or an object containing one.');
+    throw new ParseError('JSON must be an array of objects or an object containing one.');
   }
   const records = arr
     .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r))
@@ -120,7 +123,7 @@ export function parseJson(text: string, maxRows: number): ParsedDataset {
       }
       return flat;
     });
-  if (!records.length) throw new Error('No usable rows found in JSON.');
+  if (!records.length) throw new ParseError('No usable rows found in JSON.');
   return { ...analyze(records.slice(0, maxRows)), truncated: records.length > maxRows };
 }
 
@@ -137,12 +140,12 @@ export function parseText(text: string, maxRows: number): ParsedDataset {
     .sort((a, b) => b[1] - a[1])
     .slice(0, Math.min(maxRows, 200))
     .map(([word, count]) => ({ word, count: String(count) }));
-  if (!records.length) throw new Error('No words found in the text.');
+  if (!records.length) throw new ParseError('No words found in the text.');
   return analyze(records);
 }
 
 export function analyze(records: Record<string, string>[]): ParsedDataset {
-  if (!records.length) throw new Error('The file contains no data rows.');
+  if (!records.length) throw new ParseError('The file contains no data rows.');
   const names = Object.keys(records[0]);
   const decimalCommaColumns = new Set<string>();
   const columns: ColumnStats[] = names.map((name) => {
