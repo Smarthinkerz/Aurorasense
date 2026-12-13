@@ -27,17 +27,48 @@ const QUESTIONS: { q: string; options: string[] }[] = [
   { q: 'Contrast preference?', options: ['Soft and low-contrast', 'Gentle', 'Punchy', 'Maximum contrast'] },
 ];
 
+/** Keeps the saved answers that still fit the questions, in order, stopping at the first one that does not. */
+export function savedAnswers(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const out: number[] = [];
+  for (let i = 0; i < Math.min(value.length, QUESTIONS.length); i++) {
+    const a = value[i];
+    if (!Number.isInteger(a) || a < 0 || a >= QUESTIONS[i].options.length) break;
+    out.push(a);
+  }
+  return out;
+}
+
 export default function Onboarding() {
   const [answers, setAnswers] = useState<number[]>([]);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const setProfileDone = useAuth((s) => s.setProfileDone);
+  const hasProfile = useAuth((s) => s.hasProfile);
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const firstRender = useRef(true);
   const refocusAfterFailedSave = useRef(false);
+
+  // Retuning: show the answers saved last time as chosen, so each one can be kept or changed.
+  useEffect(() => {
+    if (!hasProfile) return;
+    let cancelled = false;
+    api
+      .get('/profile')
+      .then((res: { profile?: { answers?: unknown } | null }) => {
+        const saved = savedAnswers(res?.profile?.answers);
+        if (!cancelled && saved.length) setAnswers((prev) => (prev.length ? prev : saved));
+      })
+      .catch(() => {
+        // Without the earlier answers the quiz still works; it just starts blank.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasProfile]);
 
   // The answer buttons are replaced on every step, so move focus to the new question
   // instead of letting it fall back to the page.
@@ -153,7 +184,7 @@ export default function Onboarding() {
             <span aria-hidden="true">← </span>Back
           </button>
           <button type="button" onClick={() => navigate('/studio')} className="hover:text-ink">
-            Skip for now
+            {hasProfile ? 'Back to studio' : 'Skip for now'}
           </button>
         </div>
         {error && <p role="alert" className="mt-4 text-sm text-magenta">{error}</p>}
