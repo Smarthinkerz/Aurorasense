@@ -1,9 +1,9 @@
 # AuroraSense agent status
 
 ## Last run
-- Started: 2026-12-13 11:27 (Muscat, UTC+4)
-- Finished: 2026-12-13 12:01 (Muscat, UTC+4)
-- State: FINISHED
+- Started: 2026-12-13 17:27 (Muscat, UTC+4)
+- Finished: not yet
+- State: RUNNING (previous run 11:27 to 12:01 finished)
 
 ## Audited
 - main d3eaa03 at start: npm ci, lint, type check (client and server), build all green; npm audit 0 vulnerabilities. Tests: 1 server test failed once (realtime "reports a generic error when starting the stream fails"), then passed on reruns: a flaky test, fixed in #105.
