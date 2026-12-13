@@ -353,6 +353,56 @@ describe('Studio', () => {
     expect(screen.getByRole('button', { name: 'Go live Pro only' })).toBeTruthy();
   });
 
+  it('announces the same message again when a Pro only control is pressed twice', async () => {
+    route(baseHandlers);
+    vi.stubGlobal('MediaRecorder', vi.fn());
+    const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping }));
+    await screen.findByTestId('scene');
+
+    const status = screen.getByRole('status');
+    const record = screen.getByRole('button', { name: 'Record video Pro only' });
+    fireEvent.click(record);
+    const first = status.firstElementChild;
+    expect(first?.textContent).toBe('Video capture is a Pro feature. Image export is free.');
+    fireEvent.click(record);
+    // Same words, but a new node in the live region, so screen readers say it again.
+    expect(status.textContent).toBe('Video capture is a Pro feature. Image export is free.');
+    expect(status.firstElementChild).not.toBe(first);
+    expect(status.children).toHaveLength(1);
+  });
+
+  it('exports the world as a PNG named after the environment and says so once', async () => {
+    route(baseHandlers);
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA');
+    const clicks: { download: string; href: string }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push({ download: this.download, href: this.href });
+    });
+    onTestFinished(() => {
+      toDataURL.mockRestore();
+      click.mockRestore();
+    });
+    const mapping = { environment: 'datascape', points: [], narrative: 'A calm world.' } as unknown as SynestheticMapping;
+    renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    act(() => useStudio.setState({ mapping, activeEnvironment: 'datascape' }));
+    await screen.findByTestId('scene');
+
+    const exportButton = screen.getByRole('button', { name: 'Export image' });
+    exportButton.focus();
+    fireEvent.click(exportButton);
+    expect(clicks).toEqual([{ download: 'aurorasense-datascape.png', href: 'data:image/png;base64,AA' }]);
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('Image exported.');
+    expect(document.activeElement).toBe(exportButton);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/analytics/events' && i?.body?.includes('export_png'))).toBe(true),
+    );
+  });
+
   it('tells Pro users when the browser cannot record video', async () => {
     route(baseHandlers);
     useAuth.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', tier: 'pro' } });
