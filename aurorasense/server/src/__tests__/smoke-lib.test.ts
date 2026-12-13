@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript helper shared with scripts/smoke.mjs
-import { AXE_TAGS, axeProblems, isLocalUrl, isProblemMessage, smokeServerEnv, SMOKE_CSV } from '../../../scripts/smoke-lib.mjs';
+import { AXE_TAGS, axeProblems, isLocalUrl, isProblemMessage, oversizedCsv, smokeServerEnv, SMOKE_CSV, smokeXlsx } from '../../../scripts/smoke-lib.mjs';
+import { readXlsx } from '../services/xlsx.js';
 
 describe('browser smoke helpers', () => {
   it('lets only local and inline URLs through', () => {
@@ -61,5 +62,25 @@ describe('accessibility pass helpers', () => {
   it('reports nothing for a clean page', () => {
     expect(axeProblems('/', [])).toEqual([]);
     expect(axeProblems('/', undefined)).toEqual([]);
+  });
+
+  it('builds a real workbook the server reads as the smoke rows', () => {
+    const { records, truncated } = readXlsx(smokeXlsx(), 100);
+    expect(truncated).toBe(false);
+    const [, ...lines] = SMOKE_CSV.trim().split('\n');
+    expect(records).toEqual(
+      lines.map((l: string) => {
+        const [city, sales, region] = l.split(',');
+        return { city, sales, region };
+      }),
+    );
+  });
+
+  it('builds a CSV just over the upload limit', () => {
+    const limit = 10 * 1024 * 1024;
+    const csv = oversizedCsv(limit);
+    expect(csv.length).toBeGreaterThan(limit);
+    expect(csv.length).toBeLessThan(limit + 4096);
+    expect(csv.startsWith('city,sales,region\n')).toBe(true);
   });
 });
