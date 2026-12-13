@@ -42,6 +42,17 @@ export default function Account() {
   const [errorField, setErrorField] = useState<PasswordField | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // Change password is disabled while saving, which drops keyboard focus to the page.
+  // After a successful change, put focus back on it if nothing else took focus.
+  const refocusSubmit = useRef(false);
+
+  useEffect(() => {
+    if (busy || !refocusSubmit.current) return;
+    refocusSubmit.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) submitRef.current?.focus();
+  }, [busy]);
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -163,6 +174,7 @@ export default function Account() {
       confirmRef.current?.focus();
       return;
     }
+    refocusSubmit.current = document.activeElement === submitRef.current;
     setBusy(true);
     try {
       const res = await api.post('/auth/password', { currentPassword, newPassword });
@@ -172,6 +184,7 @@ export default function Account() {
       setConfirmPassword('');
       setSaved(true);
     } catch (err) {
+      refocusSubmit.current = false;
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       const field = passwordErrorField(err);
       setErrorField(field);
@@ -278,12 +291,11 @@ export default function Account() {
                 {error}
               </p>
             )}
-            {saved && (
-              <p className="text-sm text-aurora" role="status">
-                Your password was changed and your other devices were signed out.
-              </p>
-            )}
-            <button type="submit" className="btn-primary w-full" disabled={busy}>
+            {/* Always rendered so screen readers announce the text when it appears. */}
+            <p className={saved ? 'text-sm text-aurora' : 'sr-only'} role="status">
+              {saved ? 'Your password was changed and your other devices were signed out.' : ''}
+            </p>
+            <button ref={submitRef} type="submit" className="btn-primary w-full" disabled={busy}>
               {busy ? 'One moment…' : 'Change password'}
             </button>
           </form>
@@ -299,11 +311,10 @@ export default function Account() {
               {exportError}
             </p>
           )}
-          {exported && (
-            <p className="mt-3 text-sm text-aurora" role="status">
-              Your data was downloaded.
-            </p>
-          )}
+          {/* Always rendered so screen readers announce the text when it appears. */}
+          <p className={exported ? 'mt-3 text-sm text-aurora' : 'sr-only'} role="status">
+            {exported ? 'Your data was downloaded.' : ''}
+          </p>
           <h2 className="mb-3 mt-8 text-sm uppercase tracking-wider text-dim">Delete account</h2>
           {!confirmingDelete ? (
             <button

@@ -6,7 +6,7 @@ import { config, uploadLimitLabel } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { looksTabSeparated } from '../services/delimiter.js';
 import { decodeUpload } from '../services/encoding.js';
-import { analyze, parseCsv, parseJson, parseText, type ParsedDataset } from '../services/parser.js';
+import { analyze, ParseError, parseCsv, parseJson, parseText, type ParsedDataset } from '../services/parser.js';
 import { readXlsx, XlsxError } from '../services/xlsx.js';
 import { uploadLimitMessage, uploadsRemaining, tierSpec } from '../services/tiers.js';
 
@@ -158,15 +158,22 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
     return res.status(402).json({ error: 'Real-time streams are a Pro feature.', code: 'TIER' });
   }
 
+  let parsed: ParsedDataset;
   try {
-    const parsed = workbook
+    parsed = workbook
       ? workbook
       : sourceType === 'json'
         ? parseJson(text, config.maxStoredRows)
         : sourceType === 'text'
           ? parseText(text, config.maxStoredRows)
           : parseCsv(text, config.maxStoredRows);
+  } catch (err) {
+    // Only messages written for customers are shown; anything else gets a general sentence.
+    const message = err instanceof ParseError ? err.message : 'The file could not be parsed.';
+    return res.status(422).json({ error: `Couldn't read that data: ${message}` });
+  }
 
+  try {
     const dataset = datasets.create({
       userId: req.user!.id,
       name: name!,
@@ -192,8 +199,9 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       ...(sheets ? { sheets } : {}),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'The file could not be parsed.';
-    res.status(422).json({ error: `Couldn't read that data: ${message}` });
+    // A storage failure is not a problem with the person's data, and its text is not for customers.
+    console.error('dataset save failed', err);
+    res.status(500).json({ error: 'Your data was read but could not be saved. Try again in a moment.' });
   }
 });
 
