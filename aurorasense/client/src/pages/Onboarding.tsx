@@ -37,6 +37,7 @@ export default function Onboarding() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const firstRender = useRef(true);
+  const refocusAfterFailedSave = useRef(false);
 
   // The answer buttons are replaced on every step, so move focus to the new question
   // instead of letting it fall back to the page.
@@ -47,6 +48,14 @@ export default function Onboarding() {
     }
     headingRef.current?.focus();
   }, [step]);
+
+  // The answers are disabled while the profile saves, which drops keyboard focus to the page.
+  // When the save fails, put focus back on the answer that was chosen so it can be tried again.
+  useEffect(() => {
+    if (busy || !refocusAfterFailedSave.current) return;
+    refocusAfterFailedSave.current = false;
+    optionsRef.current?.querySelectorAll<HTMLButtonElement>('button')[answers[step] ?? 0]?.focus();
+  }, [busy, answers, step]);
 
   const current = QUESTIONS[step];
   const progress = Math.round((step / QUESTIONS.length) * 100);
@@ -95,6 +104,7 @@ export default function Onboarding() {
       navigate('/studio', { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save your profile.');
+      refocusAfterFailedSave.current = true;
       setBusy(false);
     }
   }

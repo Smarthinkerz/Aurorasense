@@ -77,6 +77,25 @@ describe('Onboarding accessibility', () => {
     expect(alert.textContent).toBe('Could not save your profile.');
   });
 
+  it('puts focus back on the chosen answer when the save fails', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'Could not save your profile.' }, 500));
+    renderOnboarding();
+    for (let i = 0; i < 14; i++) answerFirst();
+    const options = screen.getAllByRole('button').filter((b) => !/Back|Skip/.test(b.textContent ?? ''));
+    options[2].focus();
+    fireEvent.click(options[2]);
+    // Browsers drop focus from a button once it is disabled; the test DOM does not, so do it here.
+    expect((options[2] as HTMLButtonElement).disabled).toBe(true);
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute('tabindex');
+    expect(document.activeElement).toBe(document.body);
+    await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(options[2]));
+    expect((options[2] as HTMLButtonElement).disabled).toBe(false);
+    expect(options[2].getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('has a main landmark', () => {
     renderOnboarding();
     expect(screen.getByRole('main')).toBeTruthy();
