@@ -114,7 +114,10 @@ async function keepsFocus(page, after) {
   if ((await focused(page)) === null) throw new Error(`keyboard: focus was lost to the page body after ${after}`);
 }
 
-/** Register, skip the quiz, paste data, generate, play and step points using only the keyboard. */
+/**
+ * Register, skip the quiz, paste data, generate, play and step points using only the keyboard,
+ * then the dataset delete confirmation and the Account page (password errors, download, delete).
+ */
 async function keyboardJourney(browser, base, isLocalUrl, problems) {
   const context = await browser.newContext();
   await context.route('**/*', (route) => {
@@ -196,6 +199,62 @@ async function keyboardJourney(browser, base, isLocalUrl, problems) {
     const back = await page.getByRole('status').filter({ hasText: /^Point / }).first().textContent({ timeout: 5_000 });
     if (!/^Point 1 of \d+/.test(back ?? '')) throw new Error(`keyboard: the left arrow should go back to point 1, status said "${back}"`);
     await keepsFocus(page, 'stepping through points');
+
+    // The dataset delete confirmation: it opens on Cancel, and Escape closes it with focus back on Delete.
+    await tabTo(page, /^button(\[type=button\])? Delete /, 'the dataset Delete button', 120);
+    const deleteButton = await focused(page);
+    await page.keyboard.press('Enter');
+    await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/ Cancel$/.test((await focused(page)) ?? '')) throw new Error(`keyboard: the delete confirmation should open on Cancel, focus was on ${await focused(page)}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if ((await focused(page)) !== deleteButton) throw new Error(`keyboard: Escape on the delete confirmation should return focus to ${deleteButton}, it went to ${(await focused(page)) ?? 'page body'}`);
+
+    // The Account page: a password error moves focus to the field to fix, Download my data keeps
+    // focus, and the delete confirmation opens on the password field and closes with Escape or Keep my account.
+    await page.goto(base + '/account', { waitUntil: 'networkidle' });
+    await tabTo(page, /#current-password /, 'the current password field');
+    await page.keyboard.type('not-the-password');
+    await tabTo(page, /#new-password /, 'the new password field');
+    await page.keyboard.type('first-new-password');
+    await tabTo(page, /#confirm-password /, 'the confirm password field');
+    await page.keyboard.type('second-new-password');
+    await page.keyboard.press('Enter');
+    await page.locator('#password-error').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/#confirm-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: a password mismatch should put focus on the confirm field, it went to ${(await focused(page)) ?? 'page body'}`);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('first-new-password');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /current password/i.test(document.querySelector('#password-error')?.textContent || ''), null, { timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/#current-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: a wrong current password should put focus on that field, it went to ${(await focused(page)) ?? 'page body'}`);
+
+    await tabTo(page, /Download my data$/, 'Download my data');
+    const download = page.waitForEvent('download', { timeout: 10_000 });
+    await page.keyboard.press('Enter');
+    await download;
+    await page.getByText('Your data was downloaded.').waitFor({ timeout: 5_000 });
+    await keepsFocus(page, 'Download my data');
+
+    await tabTo(page, /Delete my account$/, 'Delete my account');
+    await page.keyboard.press('Enter');
+    await page.locator('#delete-password').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/#delete-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: Delete my account should move focus to the password field, it went to ${(await focused(page)) ?? 'page body'}`);
+    await page.keyboard.press('Escape');
+    await page.locator('#delete-password').waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/Delete my account$/.test((await focused(page)) ?? '')) throw new Error(`keyboard: Escape on the account delete form should return focus to Delete my account, it went to ${(await focused(page)) ?? 'page body'}`);
+    await page.keyboard.press('Enter');
+    await page.locator('#delete-password').waitFor({ timeout: 5_000 });
+    await tabTo(page, /Keep my account$/, 'Keep my account');
+    await page.keyboard.press('Enter');
+    await page.locator('#delete-password').waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/Delete my account$/.test((await focused(page)) ?? '')) throw new Error(`keyboard: Keep my account should return focus to Delete my account, it went to ${(await focused(page)) ?? 'page body'}`);
   } catch (err) {
     problems.push(`keyboard journey stopped: ${err instanceof Error ? err.message : String(err)}`);
   } finally {

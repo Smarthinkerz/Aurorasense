@@ -63,6 +63,14 @@ export default function Account() {
     focusAfterToggle.current = null;
   }, [confirmingDelete]);
 
+  function keepAccount() {
+    setConfirmingDelete(false);
+    setDeletePassword('');
+    setDeleteError(null);
+    setDeletePasswordWrong(false);
+    focusAfterToggle.current = 'start';
+  }
+
   function fieldRef(field: PasswordField) {
     return field === 'new' ? newRef : field === 'confirm' ? confirmRef : currentRef;
   }
@@ -88,10 +96,22 @@ export default function Account() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exported, setExported] = useState(false);
+  const exportButtonRef = useRef<HTMLButtonElement>(null);
+  // The button is disabled while the file is prepared, which drops keyboard focus to the page.
+  // Remember that it had focus, and put focus back once it is enabled again.
+  const refocusExport = useRef(false);
+
+  useEffect(() => {
+    if (exporting || !refocusExport.current) return;
+    refocusExport.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) exportButtonRef.current?.focus();
+  }, [exporting]);
 
   async function downloadData() {
     setExportError(null);
     setExported(false);
+    refocusExport.current = document.activeElement === exportButtonRef.current;
     setExporting(true);
     try {
       const data = await api.get('/auth/export');
@@ -271,7 +291,7 @@ export default function Account() {
           <p className="mb-3 text-sm text-dim">
             Download a copy of your account details, datasets, mappings and cognitive profile as a JSON file.
           </p>
-          <button type="button" className="btn-ghost w-full" onClick={downloadData} disabled={exporting}>
+          <button ref={exportButtonRef} type="button" className="btn-ghost w-full" onClick={downloadData} disabled={exporting}>
             {exporting ? 'Preparing your file…' : 'Download my data'}
           </button>
           {exportError && (
@@ -298,7 +318,14 @@ export default function Account() {
               Delete my account
             </button>
           ) : (
-            <form onSubmit={deleteAccount} className="space-y-3">
+            <form
+              onSubmit={deleteAccount}
+              onKeyDown={(e) => {
+                // Escape backs out, as it does for the dataset delete confirmation in the studio.
+                if (e.key === 'Escape' && !deleting) keepAccount();
+              }}
+              className="space-y-3"
+            >
               <p id="delete-warning" className="text-sm text-dim">
                 This permanently deletes your account, your datasets, your mappings and your cognitive profile. It
                 cannot be undone.
@@ -328,13 +355,7 @@ export default function Account() {
                 <button
                   type="button"
                   className="btn-ghost flex-1"
-                  onClick={() => {
-                    setConfirmingDelete(false);
-                    setDeletePassword('');
-                    setDeleteError(null);
-                    setDeletePasswordWrong(false);
-                    focusAfterToggle.current = 'start';
-                  }}
+                  onClick={keepAccount}
                 >
                   Keep my account
                 </button>

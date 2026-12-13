@@ -262,6 +262,47 @@ describe('Account page accessibility', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete my account' }));
   });
 
+  it('closes the delete form with Escape and puts focus back on Delete my account', () => {
+    renderAccount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    const password = screen.getByLabelText('Password to confirm deletion');
+    fireEvent.change(password, { target: { value: 'typed' } });
+    fireEvent.keyDown(password, { key: 'Escape' });
+    expect(screen.queryByLabelText('Password to confirm deletion')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Delete my account' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Opening it again starts empty.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    expect((screen.getByLabelText('Password to confirm deletion') as HTMLInputElement).value).toBe('');
+  });
+
+  it('puts keyboard focus back on Download my data after the file is ready', async () => {
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((r) => (answer = r)));
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = vi.fn(() => 'blob:export');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderAccount();
+    const button = screen.getByRole('button', { name: 'Download my data' });
+    button.focus();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // A browser drops focus to the page body when the focused button becomes disabled.
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    elsewhere.focus();
+    elsewhere.remove();
+    expect(document.activeElement).not.toBe(button);
+    answer(json(200, { format: 'aurorasense-export', exportedAt: '2026-12-06T13:00:00.000Z' }));
+    await screen.findByText('Your data was downloaded.');
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Download my data' })));
+
+    click.mockRestore();
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+  });
+
   it('marks a wrong delete password invalid, links the error and refocuses the field', async () => {
     fetchMock.mockResolvedValue(json(401, { error: 'Password is incorrect.', code: 'WRONG_PASSWORD' }));
     renderAccount();
