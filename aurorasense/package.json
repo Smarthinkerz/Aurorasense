@@ -2,7 +2,7 @@
   "name": "aurorasense",
   "private": true,
   "version": "1.0.0",
-  "description": "AuroraSense — AI-powered synesthetic data visualization platform (implements the SynapSync specification)",
+  "description": "AuroraSense \u2014 AI-powered synesthetic data visualization platform (implements the SynapSync specification)",
   "workspaces": [
     "server",
     "client"
@@ -14,7 +14,8 @@
     "start": "npm run start -w server",
     "lint": "eslint . --max-warnings=0",
     "test:coverage": "npm run test:coverage -w server && npm run test:coverage -w client",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "budget": "node scripts/budget.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
