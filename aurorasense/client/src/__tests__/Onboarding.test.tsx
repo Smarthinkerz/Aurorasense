@@ -5,7 +5,8 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 vi.mock('../three/SceneRoot', () => ({ HeroAurora: () => null }));
 
-import Onboarding from '../pages/Onboarding';
+import Onboarding, { savedAnswers } from '../pages/Onboarding';
+import { useAuth } from '../store';
 import Landing from '../pages/Landing';
 
 const fetchMock = vi.fn();
@@ -21,6 +22,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useAuth.setState({ hasProfile: false });
   vi.unstubAllGlobals();
 });
 
@@ -75,6 +77,25 @@ describe('Onboarding accessibility', () => {
     for (let i = 0; i < 15; i++) answerFirst();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('Could not save your profile.');
+  });
+
+  it('puts focus back on the chosen answer when the save fails', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'Could not save your profile.' }, 500));
+    renderOnboarding();
+    for (let i = 0; i < 14; i++) answerFirst();
+    const options = screen.getAllByRole('button').filter((b) => !/Back|Skip/.test(b.textContent ?? ''));
+    options[2].focus();
+    fireEvent.click(options[2]);
+    // Browsers drop focus from a button once it is disabled; the test DOM does not, so do it here.
+    expect((options[2] as HTMLButtonElement).disabled).toBe(true);
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute('tabindex');
+    expect(document.activeElement).toBe(document.body);
+    await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(options[2]));
+    expect((options[2] as HTMLButtonElement).disabled).toBe(false);
+    expect(options[2].getAttribute('aria-pressed')).toBe('true');
   });
 
   it('has a main landmark', () => {
@@ -144,6 +165,66 @@ describe('Onboarding keyboard', () => {
     const description = describedBy.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
     expect(description).toContain('Question 2 of 15');
     expect(description).toContain('arrow keys');
+  });
+});
+
+describe('Onboarding retune', () => {
+  const options = () => screen.getAllByRole('button').filter((b) => !/Back|Skip/.test(b.textContent ?? ''));
+
+  it('does not ask for saved answers before the first quiz and offers to skip', () => {
+    renderOnboarding();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeTruthy();
+  });
+
+  it('shows the answers saved last time as chosen and offers a way back to the studio', async () => {
+    useAuth.setState({ hasProfile: true });
+    const saved = [2, 1, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
+    fetchMock.mockResolvedValue(json({ profile: { learningStyle: 'visual', traits: {}, answers: saved } }));
+    renderOnboarding();
+    await waitFor(() => expect(options()[2].getAttribute('aria-pressed')).toBe('true'));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/profile');
+    expect(options().filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to studio' }));
+    expect(screen.getByText('Studio page')).toBeTruthy();
+  });
+
+  it('keeps unchanged saved answers and sends the changed one', async () => {
+    useAuth.setState({ hasProfile: true });
+    const saved = [2, 1, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
+    fetchMock.mockResolvedValueOnce(json({ profile: { answers: saved } }));
+    renderOnboarding();
+    await waitFor(() => expect(options()[2].getAttribute('aria-pressed')).toBe('true'));
+    fetchMock.mockResolvedValue(json({ profile: {} }));
+    // Change only the first answer, keep every other saved answer.
+    fireEvent.click(options()[0]);
+    for (let i = 1; i < 15; i++) {
+      const keep = options().find((b) => b.getAttribute('aria-pressed') === 'true');
+      fireEvent.click(keep!);
+    }
+    await waitFor(() => expect(screen.getByText('Studio page')).toBeTruthy());
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(put![1].body)).toEqual({ answers: [0, ...saved.slice(1)] });
+  });
+
+  it('starts blank when the saved answers cannot be loaded', async () => {
+    useAuth.setState({ hasProfile: true });
+    fetchMock.mockResolvedValue(json({ error: 'Server problem' }, 500));
+    renderOnboarding();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(options().every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps only saved answers that fit the questions', () => {
+    expect(savedAnswers(undefined)).toEqual([]);
+    expect(savedAnswers('[1,2]')).toEqual([]);
+    expect(savedAnswers([1, 2, 3])).toEqual([1, 2, 3]);
+    expect(savedAnswers([1, 4, 2])).toEqual([1]);
+    expect(savedAnswers([1, 1.5])).toEqual([1]);
+    expect(savedAnswers([-1])).toEqual([]);
+    expect(savedAnswers(Array(20).fill(0))).toHaveLength(15);
   });
 });
 
