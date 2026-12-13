@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { AXE_TAGS, axeProblems, isLocalUrl, isProblemMessage, smokeServerEnv, SMOKE_CSV } from './smoke-lib.mjs';
+import { AXE_TAGS, axeProblems, isLocalUrl, isProblemMessage, oversizedCsv, smokeServerEnv, SMOKE_CSV, smokeXlsx } from './smoke-lib.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverEntry = path.join(root, 'server/dist/index.js');
@@ -396,6 +396,101 @@ async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
   }
 }
 
+/**
+ * Real files through the Studio, as a fresh account: a CSV through the file picker, an Excel
+ * workbook dropped on the data sources panel, then a file over the size limit. Each result must
+ * be announced in exactly one live region. The browser logs the expected 413 for the large file,
+ * so that one console message is the only one allowed.
+ */
+async function uploadJourney(browser, base, isLocalUrl, problems, limitBytes) {
+  const context = await browser.newContext();
+  await context.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLocalUrl(url)) return route.continue();
+    problems.push(`blocked an outbound request (upload journey): ${url}`);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => problems.push(`page error on ${page.url()} (upload journey): ${err.message}`));
+  page.on('console', (msg) => {
+    if (!isProblemMessage(msg.type(), msg.text())) return;
+    if (/status of 413/.test(msg.text())) return;
+    problems.push(`console ${msg.type()} on ${page.url()} (upload journey): ${msg.text()}`);
+  });
+  const parsed = async (name) => {
+    const re = new RegExp(`^"${escapeRegExp(name)}" parsed: 5 rows\\.$`);
+    await page.waitForFunction(
+      (source) => [...document.querySelectorAll('[role="status"]')].some((r) => new RegExp(source).test((r.textContent || '').trim())),
+      re.source,
+      { timeout: 10_000 },
+    );
+    problems.push(...(await announcedOnce(page, `/studio after uploading ${name}`, re)));
+  };
+  try {
+    await page.goto(base + '/auth', { waitUntil: 'networkidle' });
+    const createToggle = page.getByRole('button', { name: /create account|sign up|register/i }).first();
+    if (await createToggle.count()) await createToggle.click();
+    const nameField = page.locator('#auth-name');
+    if (await nameField.count()) await nameField.fill('Upload Smoke');
+    await page.locator('#auth-email').fill(`upload-${Date.now()}@example.com`);
+    await page.locator('#auth-password').fill(`Upload-${crypto.randomBytes(8).toString('hex')}`);
+    await page.locator('form button[type="submit"]').click();
+    await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+
+    // A CSV through the file picker.
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 5_000 }),
+      page.getByRole('button', { name: /^Upload CSV/ }).click(),
+    ]);
+    await chooser.setFiles({ name: 'smoke-upload.csv', mimeType: 'text/csv', buffer: Buffer.from(SMOKE_CSV) });
+    await parsed('smoke-upload');
+
+    // An Excel workbook dropped on the data sources panel.
+    const dataTransfer = await page.evaluateHandle((b64) => {
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'smoke-drop.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      return dt;
+    }, Buffer.from(smokeXlsx()).toString('base64'));
+    const zone = page.getByTestId('data-drop-zone');
+    for (const type of ['dragenter', 'dragover', 'drop']) await zone.dispatchEvent(type, { dataTransfer });
+    await parsed('smoke-drop');
+    // The dataset takes the file name without its extension.
+    for (const name of ['smoke-upload', 'smoke-drop']) {
+      if ((await page.getByRole('button', { name: `Delete ${name}` }).count()) !== 1) problems.push(`upload journey: ${name} is not in the dataset list`);
+    }
+
+    // A file over the size limit is refused with a plain message, said once.
+    const [bigChooser] = await Promise.all([
+      page.waitForEvent('filechooser', { timeout: 5_000 }),
+      page.getByRole('button', { name: /^Upload CSV/ }).click(),
+    ]);
+    await bigChooser.setFiles({ name: 'smoke-too-large.csv', mimeType: 'text/csv', buffer: Buffer.from(oversizedCsv(limitBytes)) });
+    const tooLarge = /^That file is larger than the [\d.]+ MB upload limit\.$/;
+    await page.waitForFunction(
+      (source) => [...document.querySelectorAll('[role="status"]')].some((r) => new RegExp(source).test((r.textContent || '').trim())),
+      tooLarge.source,
+      { timeout: 15_000 },
+    );
+    problems.push(...(await announcedOnce(page, '/studio after a file over the size limit', tooLarge)));
+    if ((await page.getByRole('button', { name: 'Delete smoke-too-large' }).count()) !== 0) {
+      problems.push('upload journey: the file over the size limit was added anyway');
+    }
+    problems.push(...(await checkA11y(page, '/studio after a file over the size limit')));
+  } catch (err) {
+    const status = await page
+      .locator('[role="status"]')
+      .allTextContents()
+      .catch(() => []);
+    problems.push(
+      `upload journey stopped: ${err instanceof Error ? err.message : String(err)} (status messages: ${JSON.stringify(status.map((t) => t.trim()).filter(Boolean))})`,
+    );
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(clientIndex)) {
     console.error('smoke: build output missing. Run npm run build first.');
@@ -544,6 +639,20 @@ async function main() {
     problems.push(...(await announcedOnce(page, '/studio with a selected point', /^Point 1 of \d+/)));
     problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
 
+    // Export image downloads a PNG and says so once; a Pro only control pressed by a free user explains itself once.
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 5_000 }),
+      page.getByRole('button', { name: 'Export image' }).click(),
+    ]);
+    if (!/^aurorasense-.+\.png$/.test(download.suggestedFilename())) {
+      problems.push(`Export image saved ${download.suggestedFilename()} instead of an aurorasense PNG`);
+    }
+    problems.push(...(await announcedOnce(page, '/studio after Export image', /^Image exported\.$/)));
+    await page.getByRole('button', { name: /^Record video/ }).click();
+    problems.push(
+      ...(await announcedOnce(page, '/studio after Record video on the free plan', /^Video capture is a Pro feature\. Image export is free\.$/)),
+    );
+
     // The delete confirmation for a dataset, then Cancel keeps it.
     await page.locator('button[aria-label^="Delete "]').first().click();
     await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ timeout: 5_000 });
@@ -613,6 +722,9 @@ async function main() {
 
     // The same core journey with the keyboard only, as a fresh account.
     await keyboardJourney(browser, base, isLocalUrl, problems);
+
+    // Real CSV and Excel files through the picker and drag and drop, then one over the size limit.
+    await uploadJourney(browser, base, isLocalUrl, problems, Number(env.MAX_UPLOAD_BYTES) || 10 * 1024 * 1024);
 
     // The core journey again at a phone size with touch.
     await phoneJourney(browser, devices, base, isLocalUrl, problems);

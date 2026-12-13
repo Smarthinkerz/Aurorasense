@@ -204,8 +204,13 @@ describe('stream request validation', () => {
   it('reports a generic error when starting the stream fails', async () => {
     const owner = await makeUserWithDataset('rt-failure@test.io');
     users.setSubscription(owner.userId, { tier: 'pro' });
-    const spy = vi.spyOn(datasets, 'findForUser').mockImplementationOnce(() => {
-      throw new Error('database unavailable');
+    // Fail only lookups for this test's dataset: streams still open from
+    // earlier tests revalidate on a timer and also call findForUser, so a
+    // one shot mock could be used up by them before this join runs.
+    const realFind = datasets.findForUser.bind(datasets);
+    const spy = vi.spyOn(datasets, 'findForUser').mockImplementation((id, userId) => {
+      if (id === owner.datasetId) throw new Error('database unavailable');
+      return realFind(id, userId);
     });
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
