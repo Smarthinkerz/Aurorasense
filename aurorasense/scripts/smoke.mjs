@@ -5,7 +5,7 @@
 //
 // Starts the built server on a free port with a throwaway secret and a temporary SQLite file,
 // then drives Chromium through every page and the core journey: register, skip the quiz,
-// paste a dataset, generate a world and play it. Fails on any console error, any Content
+// paste a dataset, generate a world and play it, plus retuning the profile. Fails on any console error, any Content
 // Security Policy block, any failed page load, any request that would leave this machine
 // (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page or a dynamic state. Payments and narration are switched off for the run.
 //
@@ -491,6 +491,116 @@ async function uploadJourney(browser, base, isLocalUrl, problems, limitBytes) {
   }
 }
 
+/**
+ * Retune profile, as a fresh account: finish the quiz, reopen it from the Studio and check the
+ * saved answers are shown as chosen, change one and save, then check the change stuck. Last, a
+ * forced save failure must announce the error and put focus back on the chosen answer.
+ */
+async function retuneJourney(browser, base, isLocalUrl, problems) {
+  const context = await browser.newContext();
+  await context.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLocalUrl(url)) return route.continue();
+    problems.push(`blocked an outbound request (retune journey): ${url}`);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => problems.push(`page error on ${page.url()} (retune journey): ${err.message}`));
+  page.on('console', (msg) => {
+    if (!isProblemMessage(msg.type(), msg.text())) return;
+    // The forced save failure below makes the browser log one 500.
+    if (/status of 500/.test(msg.text())) return;
+    problems.push(`console ${msg.type()} on ${page.url()} (retune journey): ${msg.text()}`);
+  });
+  const answers = page.locator('[role="group"][aria-labelledby="quiz-question"] button');
+  const pressedIndex = async () => {
+    const states = await answers.evaluateAll((els) => els.map((el) => el.getAttribute('aria-pressed') === 'true'));
+    return states.filter(Boolean).length === 1 ? states.indexOf(true) : -1;
+  };
+  const questionText = () => page.locator('#quiz-question').textContent();
+  const nextQuestion = (before) =>
+    page.waitForFunction((q) => document.querySelector('#quiz-question')?.textContent !== q, before, { timeout: 5_000 });
+  const questionCount = async () => Number((await page.locator('#quiz-step').textContent())?.match(/of (\d+)/)?.[1] ?? 0);
+  const openRetune = async () => {
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    await page.getByRole('link', { name: 'Retune profile' }).first().click();
+    await page.waitForURL(/\/onboarding/, { timeout: 5_000 });
+    await page.locator('#quiz-question').waitFor({ timeout: 5_000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[role="group"][aria-labelledby="quiz-question"] button[aria-pressed="true"]').length === 1,
+      null,
+      { timeout: 5_000 },
+    );
+  };
+  try {
+    await page.goto(base + '/auth', { waitUntil: 'networkidle' });
+    const createToggle = page.getByRole('button', { name: /create account|sign up|register/i }).first();
+    if (await createToggle.count()) await createToggle.click();
+    const nameField = page.locator('#auth-name');
+    if (await nameField.count()) await nameField.fill('Retune Smoke');
+    await page.locator('#auth-email').fill(`retune-${Date.now()}@example.com`);
+    await page.locator('#auth-password').fill(`Retune-${crypto.randomBytes(8).toString('hex')}`);
+    await page.locator('form button[type="submit"]').click();
+    await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
+
+    // Finish the quiz the first time, always choosing the first answer.
+    await page.goto(base + '/onboarding', { waitUntil: 'networkidle' });
+    await page.locator('#quiz-question').waitFor({ timeout: 5_000 });
+    const total = await questionCount();
+    if (!total) throw new Error('could not read the number of quiz questions');
+    for (let i = 0; i < total; i++) {
+      const before = await questionText();
+      await answers.nth(0).click();
+      if (i < total - 1) await nextQuestion(before);
+    }
+    await page.waitForURL(/\/studio/, { timeout: 10_000 });
+
+    // Retune: every saved answer shows as chosen, and the footer leads back to the Studio.
+    await openRetune();
+    problems.push(...(await checkA11y(page, '/onboarding when retuning')));
+    if ((await page.getByRole('button', { name: 'Back to studio' }).count()) !== 1) problems.push('retune journey: the footer does not say Back to studio');
+    if ((await page.getByRole('button', { name: 'Skip for now' }).count()) !== 0) problems.push('retune journey: Skip for now is still offered');
+    for (let i = 0; i < total; i++) {
+      const at = await pressedIndex();
+      if (at !== 0) problems.push(`retune journey: question ${i + 1} does not show the saved answer as chosen`);
+      const before = await questionText();
+      // Change the first answer; keep the others.
+      await answers.nth(i === 0 ? 1 : Math.max(at, 0)).click();
+      if (i < total - 1) await nextQuestion(before);
+    }
+    await page.waitForURL(/\/studio/, { timeout: 10_000 });
+
+    // The changed answer was saved.
+    await openRetune();
+    if ((await pressedIndex()) !== 1) problems.push('retune journey: the changed answer was not saved');
+
+    // A failed save says so once and puts focus back on the chosen answer.
+    const failure = 'Could not save your profile. Try again.';
+    await page.route('**/api/profile', (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: failure }) })
+        : route.fallback(),
+    );
+    for (let i = 0; i < total; i++) {
+      const at = Math.max(await pressedIndex(), 0);
+      const before = await questionText();
+      await answers.nth(at).click();
+      if (i < total - 1) await nextQuestion(before);
+    }
+    await page.getByRole('alert').filter({ hasText: failure }).waitFor({ timeout: 5_000 });
+    if (!/\/onboarding/.test(page.url())) problems.push('retune journey: left the quiz although the save failed');
+    const focusOnChosen = await page.evaluate(
+      () => document.activeElement?.getAttribute('aria-pressed') === 'true' && !!document.activeElement.closest('[aria-labelledby="quiz-question"]'),
+    );
+    if (!focusOnChosen) problems.push(`retune journey: after the failed save focus is on ${await focused(page)}, not the chosen answer`);
+    problems.push(...(await checkA11y(page, '/onboarding after a failed save')));
+  } catch (err) {
+    problems.push(`retune journey stopped: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(clientIndex)) {
     console.error('smoke: build output missing. Run npm run build first.');
@@ -725,6 +835,9 @@ async function main() {
 
     // Real CSV and Excel files through the picker and drag and drop, then one over the size limit.
     await uploadJourney(browser, base, isLocalUrl, problems, Number(env.MAX_UPLOAD_BYTES) || 10 * 1024 * 1024);
+
+    // Retune the profile: saved answers shown, a change saved, and a failed save handled.
+    await retuneJourney(browser, base, isLocalUrl, problems);
 
     // The core journey again at a phone size with touch.
     await phoneJourney(browser, devices, base, isLocalUrl, problems);
