@@ -84,6 +84,32 @@ async function checkA11y(page, label) {
   return axeProblems(label, violations);
 }
 
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const LIVE_SELECTOR = '[role="status"],[role="alert"],[role="log"],[aria-live="polite"],[aria-live="assertive"]';
+
+/**
+ * Screen reader announcements must come from exactly one live region: returns a problem when a
+ * live region sits inside another (the message may be read twice), or when the expected message
+ * is in no live region or in more than one.
+ */
+async function announcedOnce(page, label, message) {
+  const found = await page.evaluate(
+    ({ selector, source, flags }) => {
+      const re = new RegExp(source, flags);
+      const regions = [...document.querySelectorAll(selector)];
+      const nested = regions.filter((r) => r.parentElement?.closest(selector)).length;
+      const matching = regions.filter((r) => re.test((r.textContent || '').replace(/\s+/g, ' ').trim())).length;
+      return { nested, matching };
+    },
+    { selector: LIVE_SELECTOR, source: message.source, flags: message.flags },
+  );
+  const problems = [];
+  if (found.nested) problems.push(`screen reader: ${label} has ${found.nested} live region(s) inside another live region`);
+  if (found.matching !== 1) problems.push(`screen reader: on ${label}, ${message} is in ${found.matching} live regions, expected exactly 1`);
+  return problems;
+}
+
 /** What has focus right now, as "tag#id name" so the keyboard journey can find controls and report where focus went. */
 async function focused(page) {
   return page.evaluate(() => {
@@ -427,6 +453,19 @@ async function main() {
     });
     if (!fonts.sora || !fonts.unbounded) problems.push(`fonts not loaded from the app: ${JSON.stringify(fonts)}`);
 
+    // A failed sign in is announced once. Its own page, because the browser logs the expected 401.
+    const signInPage = await context.newPage();
+    signInPage.on('pageerror', (err) => problems.push(`page error on ${signInPage.url()}: ${err.message}`));
+    await signInPage.goto(base + '/auth', { waitUntil: 'networkidle' });
+    await signInPage.locator('#auth-email').fill(`nobody-${Date.now()}@example.com`);
+    await signInPage.locator('#auth-password').fill('not-a-real-password');
+    await signInPage.locator('form button[type="submit"]').click();
+    await signInPage.locator('#auth-error').waitFor({ timeout: 5_000 });
+    const authError = ((await signInPage.locator('#auth-error').textContent()) ?? '').trim();
+    if (!authError) problems.push('/auth showed an empty sign in error');
+    else problems.push(...(await announcedOnce(signInPage, '/auth after a failed sign in', new RegExp(`^${escapeRegExp(authError)}$`))));
+    await signInPage.close();
+
     // Register a throwaway account.
     await page.goto(base + '/auth', { waitUntil: 'networkidle' });
     const createToggle = page.getByRole('button', { name: /create account|sign up|register/i }).first();
@@ -451,6 +490,7 @@ async function main() {
     await page.locator('#confirm-password').fill('second-new-password');
     await page.getByRole('button', { name: 'Change password' }).click();
     await page.locator('#password-error').waitFor({ timeout: 5_000 });
+    problems.push(...(await announcedOnce(page, '/account with a password mismatch', /^The new passwords do not match\.$/)));
     await page.getByRole('button', { name: 'Delete my account' }).click();
     await page.locator('#delete-password').waitFor({ timeout: 5_000 });
     problems.push(...(await checkA11y(page, '/account with a password error and the delete confirmation open')));
@@ -473,8 +513,14 @@ async function main() {
     await page.getByRole('button', { name: 'Add pasted data' }).click();
     await page.locator('#paste-error').waitFor({ timeout: 5_000 });
     problems.push(...(await checkA11y(page, '/studio with the paste panel showing an error')));
+    const pasteError = ((await page.locator('#paste-error').textContent()) ?? '').replace(/\s+/g, ' ').trim();
+    problems.push(
+      ...(await announcedOnce(page, '/studio with a paste error', new RegExp(`^${escapeRegExp(pasteError)}$`))),
+    );
     await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
     await page.getByRole('button', { name: 'Add pasted data' }).click();
+    await page.getByText(/parsed: /).first().waitFor({ timeout: 10_000 });
+    problems.push(...(await announcedOnce(page, '/studio after adding pasted data', /parsed: /)));
     const generate = page.getByRole('button', { name: 'Generate world' });
     await generate.waitFor({ state: 'visible' });
     await page.waitForFunction(
@@ -494,6 +540,8 @@ async function main() {
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: /Pause sonification/ }).click();
     await page.getByRole('button', { name: 'Next point' }).click();
+    await page.getByText(/^Point 1 of \d+/).first().waitFor({ timeout: 5_000 });
+    problems.push(...(await announcedOnce(page, '/studio with a selected point', /^Point 1 of \d+/)));
     problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
 
     // The delete confirmation for a dataset, then Cancel keeps it.
