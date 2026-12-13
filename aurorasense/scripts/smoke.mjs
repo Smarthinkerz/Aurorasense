@@ -84,6 +84,32 @@ async function checkA11y(page, label) {
   return axeProblems(label, violations);
 }
 
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const LIVE_SELECTOR = '[role="status"],[role="alert"],[role="log"],[aria-live="polite"],[aria-live="assertive"]';
+
+/**
+ * Screen reader announcements must come from exactly one live region: returns a problem when a
+ * live region sits inside another (the message may be read twice), or when the expected message
+ * is in no live region or in more than one.
+ */
+async function announcedOnce(page, label, message) {
+  const found = await page.evaluate(
+    ({ selector, source, flags }) => {
+      const re = new RegExp(source, flags);
+      const regions = [...document.querySelectorAll(selector)];
+      const nested = regions.filter((r) => r.parentElement?.closest(selector)).length;
+      const matching = regions.filter((r) => re.test((r.textContent || '').replace(/\s+/g, ' ').trim())).length;
+      return { nested, matching };
+    },
+    { selector: LIVE_SELECTOR, source: message.source, flags: message.flags },
+  );
+  const problems = [];
+  if (found.nested) problems.push(`screen reader: ${label} has ${found.nested} live region(s) inside another live region`);
+  if (found.matching !== 1) problems.push(`screen reader: on ${label}, ${message} is in ${found.matching} live regions, expected exactly 1`);
+  return problems;
+}
+
 /** What has focus right now, as "tag#id name" so the keyboard journey can find controls and report where focus went. */
 async function focused(page) {
   return page.evaluate(() => {
@@ -114,7 +140,10 @@ async function keepsFocus(page, after) {
   if ((await focused(page)) === null) throw new Error(`keyboard: focus was lost to the page body after ${after}`);
 }
 
-/** Register, skip the quiz, paste data, generate, play and step points using only the keyboard. */
+/**
+ * Register, skip the quiz, paste data, generate, play and step points using only the keyboard,
+ * then the dataset delete confirmation and the Account page (password errors, download, delete).
+ */
 async function keyboardJourney(browser, base, isLocalUrl, problems) {
   const context = await browser.newContext();
   await context.route('**/*', (route) => {
@@ -196,8 +225,172 @@ async function keyboardJourney(browser, base, isLocalUrl, problems) {
     const back = await page.getByRole('status').filter({ hasText: /^Point / }).first().textContent({ timeout: 5_000 });
     if (!/^Point 1 of \d+/.test(back ?? '')) throw new Error(`keyboard: the left arrow should go back to point 1, status said "${back}"`);
     await keepsFocus(page, 'stepping through points');
+
+    // The dataset delete confirmation: it opens on Cancel, and Escape closes it with focus back on Delete.
+    await tabTo(page, /^button(\[type=button\])? Delete /, 'the dataset Delete button', 120);
+    const deleteButton = await focused(page);
+    await page.keyboard.press('Enter');
+    await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/ Cancel$/.test((await focused(page)) ?? '')) throw new Error(`keyboard: the delete confirmation should open on Cancel, focus was on ${await focused(page)}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('group', { name: /^Confirm delete / }).waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if ((await focused(page)) !== deleteButton) throw new Error(`keyboard: Escape on the delete confirmation should return focus to ${deleteButton}, it went to ${(await focused(page)) ?? 'page body'}`);
+
+    // The Account page: a password error moves focus to the field to fix, Download my data keeps
+    // focus, and the delete confirmation opens on the password field and closes with Escape or Keep my account.
+    await page.goto(base + '/account', { waitUntil: 'networkidle' });
+    await tabTo(page, /#current-password /, 'the current password field');
+    await page.keyboard.type('not-the-password');
+    await tabTo(page, /#new-password /, 'the new password field');
+    await page.keyboard.type('first-new-password');
+    await tabTo(page, /#confirm-password /, 'the confirm password field');
+    await page.keyboard.type('second-new-password');
+    await page.keyboard.press('Enter');
+    await page.locator('#password-error').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/#confirm-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: a password mismatch should put focus on the confirm field, it went to ${(await focused(page)) ?? 'page body'}`);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('first-new-password');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /current password/i.test(document.querySelector('#password-error')?.textContent || ''), null, { timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/#current-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: a wrong current password should put focus on that field, it went to ${(await focused(page)) ?? 'page body'}`);
+
+    await tabTo(page, /Download my data$/, 'Download my data');
+    const download = page.waitForEvent('download', { timeout: 10_000 });
+    await page.keyboard.press('Enter');
+    await download;
+    await page.getByText('Your data was downloaded.').waitFor({ timeout: 5_000 });
+    await keepsFocus(page, 'Download my data');
+
+    await tabTo(page, /Delete my account$/, 'Delete my account');
+    await page.keyboard.press('Enter');
+    await page.locator('#delete-password').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/#delete-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: Delete my account should move focus to the password field, it went to ${(await focused(page)) ?? 'page body'}`);
+    await page.keyboard.press('Escape');
+    await page.locator('#delete-password').waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/Delete my account$/.test((await focused(page)) ?? '')) throw new Error(`keyboard: Escape on the account delete form should return focus to Delete my account, it went to ${(await focused(page)) ?? 'page body'}`);
+    await page.keyboard.press('Enter');
+    await page.locator('#delete-password').waitFor({ timeout: 5_000 });
+    await tabTo(page, /Keep my account$/, 'Keep my account');
+    await page.keyboard.press('Enter');
+    await page.locator('#delete-password').waitFor({ state: 'detached', timeout: 5_000 });
+    await page.waitForTimeout(150);
+    if (!/Delete my account$/.test((await focused(page)) ?? '')) throw new Error(`keyboard: Keep my account should return focus to Delete my account, it went to ${(await focused(page)) ?? 'page body'}`);
   } catch (err) {
     problems.push(`keyboard journey stopped: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Problems a phone user would hit on the current page: sideways scrolling, and listed controls
+ * that are off screen sideways or covered by something else (such as the 3D canvas).
+ */
+async function phoneLayoutProblems(page, label, controls = []) {
+  const found = [];
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 1) found.push(`phone: ${label} scrolls sideways by ${overflow}px`);
+  for (const control of controls) {
+    // A plain string is a button name; { role, name } checks another kind of control, such as a link.
+    const { role, name } = typeof control === 'string' ? { role: 'button', name: control } : control;
+    const button = page.getByRole(role, { name, exact: true }).first();
+    if ((await button.count()) === 0) {
+      found.push(`phone: ${label} has no "${name}" ${role}`);
+      continue;
+    }
+    await button.scrollIntoViewIfNeeded();
+    const hit = await button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return 'has no size';
+      if (r.left < 0 || r.right > window.innerWidth + 1) return 'is off screen sideways';
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return top && (top === el || el.contains(top)) ? null : `is covered by ${top ? top.tagName.toLowerCase() : 'nothing'}`;
+    });
+    if (hit) found.push(`phone: "${name}" on ${label} ${hit}`);
+  }
+  return found;
+}
+
+/**
+ * The core journey at a phone size with touch: no sideways scrolling, no covered controls, and
+ * the axe pass again at this size (small screens change layout, reflow and target sizes).
+ */
+async function phoneJourney(browser, devices, base, isLocalUrl, problems) {
+  const context = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined });
+  await context.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLocalUrl(url)) return route.continue();
+    problems.push(`blocked an outbound request (phone journey): ${url}`);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => problems.push(`page error on ${page.url()} (phone journey): ${err.message}`));
+  try {
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    problems.push(...(await phoneLayoutProblems(page, '/')));
+    problems.push(...(await checkA11y(page, '/ at phone size')));
+    // The pricing cards stack on a phone; each plan's button must still be reachable and uncovered.
+    await page.locator('#pricing').scrollIntoViewIfNeeded();
+    await page.getByRole('list', { name: 'Plans' }).getByRole('listitem').first().waitFor({ timeout: 5_000 });
+    const planLinks = await page.getByRole('list', { name: 'Plans' }).getByRole('link').allTextContents();
+    if (planLinks.length === 0) problems.push('phone: the Pricing section shows no plan buttons');
+    problems.push(
+      ...(await phoneLayoutProblems(
+        page,
+        '/ Pricing',
+        planLinks.map((name) => ({ role: 'link', name: name.trim() })),
+      )),
+    );
+    await page.goto(base + '/auth?mode=register', { waitUntil: 'networkidle' });
+    problems.push(...(await phoneLayoutProblems(page, '/auth')));
+    problems.push(...(await checkA11y(page, '/auth at phone size')));
+    await page.locator('#auth-name').fill('Phone Smoke');
+    await page.locator('#auth-email').fill(`phone-${Date.now()}@example.com`);
+    await page.locator('#auth-password').fill(`Phone-${crypto.randomBytes(8).toString('hex')}`);
+    await page.locator('form button[type="submit"]').tap();
+    await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
+    for (const p of ['/onboarding', '/account']) {
+      await page.goto(base + p, { waitUntil: 'networkidle' });
+      problems.push(...(await phoneLayoutProblems(page, p)));
+      problems.push(...(await checkA11y(page, `${p} at phone size`)));
+    }
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    problems.push(...(await checkA11y(page, '/studio at phone size')));
+    await page.getByRole('button', { name: 'Or paste data' }).tap();
+    await page.locator('#paste-panel textarea').waitFor({ timeout: 5_000 });
+    problems.push(...(await phoneLayoutProblems(page, '/studio with the paste panel open', ['Add pasted data'])));
+    problems.push(...(await checkA11y(page, '/studio with the paste panel open at phone size')));
+    await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
+    await page.getByRole('button', { name: 'Add pasted data' }).tap();
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Generate world' && !b.disabled),
+      null,
+      { timeout: 10_000 },
+    );
+    await page.getByRole('button', { name: 'Generate world' }).tap();
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /Play the data/.test(b.textContent || '') && !b.disabled),
+      null,
+      { timeout: 15_000 },
+    );
+    problems.push(
+      ...(await phoneLayoutProblems(page, '/studio with a world', ['Generate world', 'Play the data', 'Previous point', 'Next point'])),
+    );
+    problems.push(...(await checkA11y(page, '/studio with a world at phone size')));
+    await page.getByRole('button', { name: 'Play the data' }).tap();
+    await page.getByRole('button', { name: /Pause sonification/ }).waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: /Pause sonification/ }).tap();
+    await page.getByRole('button', { name: 'Next point' }).tap();
+    const status = await page.getByRole('status').filter({ hasText: /^Point / }).first().textContent({ timeout: 5_000 });
+    if (!/^Point 1 of \d+/.test(status ?? '')) problems.push(`phone: tapping Next point should select point 1, status said "${status}"`);
+  } catch (err) {
+    problems.push(`phone journey stopped: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     await context.close();
   }
@@ -208,7 +401,7 @@ async function main() {
     console.error('smoke: build output missing. Run npm run build first.');
     process.exit(2);
   }
-  const { chromium } = await loadPlaywright();
+  const { chromium, devices } = await loadPlaywright();
 
   const port = await freePort();
   const base = `http://localhost:${port}`;
@@ -260,6 +453,19 @@ async function main() {
     });
     if (!fonts.sora || !fonts.unbounded) problems.push(`fonts not loaded from the app: ${JSON.stringify(fonts)}`);
 
+    // A failed sign in is announced once. Its own page, because the browser logs the expected 401.
+    const signInPage = await context.newPage();
+    signInPage.on('pageerror', (err) => problems.push(`page error on ${signInPage.url()}: ${err.message}`));
+    await signInPage.goto(base + '/auth', { waitUntil: 'networkidle' });
+    await signInPage.locator('#auth-email').fill(`nobody-${Date.now()}@example.com`);
+    await signInPage.locator('#auth-password').fill('not-a-real-password');
+    await signInPage.locator('form button[type="submit"]').click();
+    await signInPage.locator('#auth-error').waitFor({ timeout: 5_000 });
+    const authError = ((await signInPage.locator('#auth-error').textContent()) ?? '').trim();
+    if (!authError) problems.push('/auth showed an empty sign in error');
+    else problems.push(...(await announcedOnce(signInPage, '/auth after a failed sign in', new RegExp(`^${escapeRegExp(authError)}$`))));
+    await signInPage.close();
+
     // Register a throwaway account.
     await page.goto(base + '/auth', { waitUntil: 'networkidle' });
     const createToggle = page.getByRole('button', { name: /create account|sign up|register/i }).first();
@@ -284,6 +490,7 @@ async function main() {
     await page.locator('#confirm-password').fill('second-new-password');
     await page.getByRole('button', { name: 'Change password' }).click();
     await page.locator('#password-error').waitFor({ timeout: 5_000 });
+    problems.push(...(await announcedOnce(page, '/account with a password mismatch', /^The new passwords do not match\.$/)));
     await page.getByRole('button', { name: 'Delete my account' }).click();
     await page.locator('#delete-password').waitFor({ timeout: 5_000 });
     problems.push(...(await checkA11y(page, '/account with a password error and the delete confirmation open')));
@@ -306,8 +513,14 @@ async function main() {
     await page.getByRole('button', { name: 'Add pasted data' }).click();
     await page.locator('#paste-error').waitFor({ timeout: 5_000 });
     problems.push(...(await checkA11y(page, '/studio with the paste panel showing an error')));
+    const pasteError = ((await page.locator('#paste-error').textContent()) ?? '').replace(/\s+/g, ' ').trim();
+    problems.push(
+      ...(await announcedOnce(page, '/studio with a paste error', new RegExp(`^${escapeRegExp(pasteError)}$`))),
+    );
     await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
     await page.getByRole('button', { name: 'Add pasted data' }).click();
+    await page.getByText(/parsed: /).first().waitFor({ timeout: 10_000 });
+    problems.push(...(await announcedOnce(page, '/studio after adding pasted data', /parsed: /)));
     const generate = page.getByRole('button', { name: 'Generate world' });
     await generate.waitFor({ state: 'visible' });
     await page.waitForFunction(
@@ -327,6 +540,8 @@ async function main() {
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: /Pause sonification/ }).click();
     await page.getByRole('button', { name: 'Next point' }).click();
+    await page.getByText(/^Point 1 of \d+/).first().waitFor({ timeout: 5_000 });
+    problems.push(...(await announcedOnce(page, '/studio with a selected point', /^Point 1 of \d+/)));
     problems.push(...(await checkA11y(page, '/studio with a world and a selected point')));
 
     // The delete confirmation for a dataset, then Cancel keeps it.
@@ -398,6 +613,9 @@ async function main() {
 
     // The same core journey with the keyboard only, as a fresh account.
     await keyboardJourney(browser, base, isLocalUrl, problems);
+
+    // The core journey again at a phone size with touch.
+    await phoneJourney(browser, devices, base, isLocalUrl, problems);
   } catch (err) {
     problems.push(`journey stopped: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
