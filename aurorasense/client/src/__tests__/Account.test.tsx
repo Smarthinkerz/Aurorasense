@@ -87,7 +87,7 @@ describe('Account page', () => {
     fetchMock.mockResolvedValue(json(200, { ok: true, token: 'new-token' }));
     renderAccount();
     fill('password123', 'newpassword1', 'newpassword1');
-    expect((await screen.findByRole('status')).textContent).toMatch(/Your password was changed/);
+    expect((await screen.findByText(/Your password was changed/)).getAttribute('role')).toBe('status');
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/auth/password');
@@ -165,7 +165,7 @@ describe('Account page', () => {
 
     renderAccount();
     fireEvent.click(screen.getByRole('button', { name: 'Download my data' }));
-    expect((await screen.findByRole('status')).textContent).toBe('Your data was downloaded.');
+    expect((await screen.findByText('Your data was downloaded.')).getAttribute('role')).toBe('status');
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/auth/export');
@@ -274,6 +274,34 @@ describe('Account page accessibility', () => {
     // Opening it again starts empty.
     fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
     expect((screen.getByLabelText('Password to confirm deletion') as HTMLInputElement).value).toBe('');
+  });
+
+  it('keeps both success regions in the page before anything happens, so their text is announced', () => {
+    renderAccount();
+    const regions = screen.getAllByRole('status');
+    expect(regions).toHaveLength(2);
+    for (const region of regions) expect(region.textContent).toBe('');
+  });
+
+  it('puts keyboard focus back on Change password after a successful change', async () => {
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((r) => (answer = r)));
+    renderAccount();
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'password123' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newpassword1' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'newpassword1' } });
+    const button = screen.getByRole('button', { name: 'Change password' });
+    button.focus();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // A browser drops focus to the page body when the focused button becomes disabled.
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    elsewhere.focus();
+    elsewhere.remove();
+    expect(document.activeElement).not.toBe(button);
+    answer(json(200, { ok: true, token: 'new-token' }));
+    await screen.findByText(/Your password was changed/);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change password' })));
   });
 
   it('puts keyboard focus back on Download my data after the file is ready', async () => {
