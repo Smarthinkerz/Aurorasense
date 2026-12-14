@@ -2,27 +2,27 @@
 
 ## Last run
 - Started: 2026-12-14 23:27 (Muscat, UTC+4)
-- State: RUNNING (previous run 17:27 to 17:51 finished)
+- Finished: 2026-12-14 23:48 (Muscat, UTC+4)
+- State: FINISHED
 
 ## Audited
-- main 91b3027 at start: npm ci, lint, type check (client and server), build, bundle budget all green; npm audit 0 vulnerabilities; 212 server + 258 client tests and npm run smoke pass.
-- Planned step 3 (delete while live, end to end): added to smoke (#120).
-- Planned step 4 (README against the app): found three drifts. The Free environment is called "Abstract Geometric" in the app but "Geometric" in the README; the Tests bullet said the client only had a copy guard; the smoke section did not describe the live data journey. Fixed and pinned with a test (#121). Other claims checked and true: 15 question quiz, up to 500 points, GPT-4o-mini, 402 tier errors, React 18, Tailwind v4, Node 22.5, $49 and $299 prices, 3 free uploads, live mode Pro only.
+- main 4b431dd at start (unchanged since the previous run): npm ci, lint, type check (client and server), build, bundle budget all green; npm audit 0 vulnerabilities; 217 server + 258 client tests and npm run smoke pass.
+- Planned step 3 (pin remaining README claims): the 15 question quiz, "up to 500 points", PNG export on every plan and video capture Pro only had no test. Pinned (#122).
+- Planned step 4 (landing plan cards against TIERS): no work needed. The cards render straight from GET /billing/tiers (the server's TIERS), so prices, uploads, live mode and video cannot drift; the one hard coded phrase "All five environments" is already pinned by Landing.test.tsx.
 - No new security, broken build or advertised feature problems found.
 
-## Merged to main this run (merge commits, CI green on each)
-- #120 Smoke: with live data on, the dataset is deleted in a second tab; the first tab must announce "This dataset was deleted, so its live data stopped." once, clear the readout and turn the switch off. Proven to fail with the server's deleted dataset check disabled.
-- #121 README: environment name, Tests bullet and smoke description corrected; new server test readme-claims.test.ts checks prices, upload limits, Free environments and total, live mode gating and Node version against the code. Proven to fail when the README's Free uploads are changed.
-- main 4b431dd after the last merge: CI green; locally lint, both type checks, build, budget, 217 server + 258 client tests and npm run smoke pass.
+## Merged to main this run (merge commit, CI green)
+- #122 README claims: server readme-claims.test.ts now also checks the video capture row against TIERS export4k, the PNG on every tier sentence, that a 600 row dataset draws exactly MAX_POINTS (500) points and the README states that number, and that the trait extraction reads answer 15 but not 16 while the README says 15 questions. New client readme-claims.test.ts checks the README quiz length against the onboarding questions (QUIZ_QUESTION_COUNT). MAX_POINTS is a named export now; no behavior change. Each new check was proven to fail with the README changed.
+- main 4a54a98 after the merge: CI green; locally lint, build, 220 server + 259 client tests and npm run smoke pass.
 
 ## Verified
 - No working deployment to check (last deployment record is the failed Railway production one from July 2026). npm run smoke against a local production build passes on main.
 
 ## Open pull requests
-- #67 Sign out other sessions when the password changes. Main merged into it twice this run (5c4b7e3 after #120, 4fe9d93 after #121), no conflicts. Locally lint, build, 221 server + 258 client tests and npm run smoke pass; CI green on 4fe9d93. Still waits for Fathi because it changes the database schema.
+- #67 Sign out other sessions when the password changes. Main merged into it again (cfb71d6, after #122), no conflicts. Locally lint, server type check, build, 224 server + 259 client tests and npm run smoke pass. Still waits for Fathi because it changes the database schema.
 
 ## Needs Fathi
-- Review and merge #67 (schema change: one new column with a default, added automatically at boot; nothing is deployed, so no production database is affected yet). Updated with main again this run (4fe9d93); CI and all local checks pass.
+- Review and merge #67 (schema change: one new column with a default, added automatically at boot; nothing is deployed, so no production database is affected yet). Updated with main again on 2026-12-14 23:45 Muscat (cfb71d6, after #122); locally lint, type check, build, 224 server + 259 client tests and npm run smoke pass.
 - Hosting: nothing has deployed since the failed Railway deployments in July 2026. Decide where AuroraSense should run (Railway, the Alibaba server csb-fra, which may be paused, or elsewhere). Production needs JWT_SECRET, CLIENT_ORIGIN and a persistent volume for server/data (SQLite). OPENAI_API_KEY is optional (narration). The Dockerfile in aurorasense/ builds the single container. Rate limits are kept in memory per process, fine for one container.
 - Paid users cannot cancel a subscription in the app (no Stripe billing portal), so they also cannot delete their account. Decide whether to add a billing portal link (touches payments) or handle cancellations by hand.
 - Enterprise tier ($299) shows no features beyond Pro on the landing page because collaboration and API access are not built. Decide: build them, remove the tier, or add an honest "coming later" note to the card.
@@ -34,9 +34,9 @@
 
 ## Next steps (in order)
 1. Keep merging only on green CI plus local lint, type check, build, npm run budget, all tests and npm run smoke.
-2. If #67 is merged, rerun the two device check (sign in on two sockets, change password, the other is refused) and confirm live streams end for the signed out session; otherwise merge main into it again when main moves (check first whether another session already did).
-3. Pin the remaining README claims in a client test: the 15 question quiz count, PNG export on every plan and video capture Pro only, and the "up to 500 points" limit on the server side.
-4. Check the landing page plan cards against TIERS (prices, uploads, environments, live data, video) and pin them with a test, the same way as the README.
+2. If #67 is merged, rerun the two device check (sign in on two sockets, change password, the other is refused) and confirm live streams end for the signed out session; otherwise merge main into it again when main moves (check first whether another session already did), and confirm CI is green on cfb71d6.
+3. Audit server error and validation paths without tests: run test:coverage and add tests for the least covered server routes (non payment), mocking every outbound service.
+4. Check the dataset parse row cap against MAX_POINTS and the upload size limit stated in the app, and pin any customer facing limit text with a test.
 5. If Fathi picks an email provider, build forgot password with the sender mocked in tests.
 6. If Fathi picks hosting, verify the Dockerfile build end to end and run the smoke script against the live URL.
 7. If Fathi allows payment tests and wording changes, add mocked tests for the checkout and webhook handlers and fix the payments messages.
