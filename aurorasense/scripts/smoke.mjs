@@ -5,7 +5,7 @@
 //
 // Starts the built server on a free port with a throwaway secret and a temporary SQLite file,
 // then drives Chromium through every page and the core journey: register, skip the quiz,
-// paste a dataset, generate a world and play it, plus retuning the profile. Fails on any console error, any Content
+// paste a dataset, generate a world and play it, plus retuning the profile and live data on a Pro account. Fails on any console error, any Content
 // Security Policy block, any failed page load, any request that would leave this machine
 // (those are blocked, never sent), or any WCAG A or AA issue axe-core finds on a page or a dynamic state. Payments and narration are switched off for the run.
 //
@@ -618,6 +618,90 @@ async function retuneJourney(browser, base, isLocalUrl, problems) {
   }
 }
 
+/**
+ * A Pro account turns live data on and off from the Studio: the switch is announced once,
+ * simulated ticks for the dataset's number column arrive and change, and turning it off
+ * clears the readout. The account is promoted to Pro directly in the throwaway database,
+ * so no payment provider is involved.
+ */
+async function liveJourney(browser, base, isLocalUrl, problems, dbPath) {
+  const context = await browser.newContext();
+  await context.route('**/*', (route) => {
+    const url = route.request().url();
+    if (isLocalUrl(url)) return route.continue();
+    problems.push(`blocked an outbound request (live journey): ${url}`);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => problems.push(`page error on ${page.url()} (live journey): ${err.message}`));
+  page.on('console', (msg) => {
+    if (isProblemMessage(msg.type(), msg.text())) problems.push(`console ${msg.type()} on ${page.url()} (live journey): ${msg.text()}`);
+  });
+  try {
+    const email = `live-${Date.now()}@example.com`;
+    await page.goto(base + '/auth', { waitUntil: 'networkidle' });
+    const createToggle = page.getByRole('button', { name: /create account|sign up|register/i }).first();
+    if (await createToggle.count()) await createToggle.click();
+    const nameField = page.locator('#auth-name');
+    if (await nameField.count()) await nameField.fill('Live Smoke');
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(`Live-${crypto.randomBytes(8).toString('hex')}`);
+    await page.locator('form button[type="submit"]').click();
+    await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
+
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+    const db = new DatabaseSync(dbPath);
+    try {
+      const changed = db.prepare("UPDATE users SET tier = 'pro' WHERE email = ?").run(email).changes;
+      if (changed !== 1) throw new Error('could not promote the live journey account to Pro');
+    } finally {
+      db.close();
+    }
+
+    await page.goto(base + '/studio', { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Or paste data' }).click();
+    await page.locator('#paste-panel textarea').fill(SMOKE_CSV);
+    await page.getByRole('button', { name: 'Add pasted data' }).click();
+    await page.locator('#paste-panel').waitFor({ state: 'detached', timeout: 10_000 });
+
+    const goLive = page.getByRole('button', { name: /Go live$/ });
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].some((b) => /Go live$/.test(b.textContent?.trim() ?? '') && !b.disabled),
+      null,
+      { timeout: 10_000 },
+    );
+    if ((await goLive.textContent())?.includes('Pro only')) throw new Error('the Pro account still sees Go live as Pro only');
+    await goLive.click();
+    // Going live is announced once the connection is made, so wait for the first tick.
+    const readout = page.locator('main .card').filter({ hasText: /sales: / });
+    await readout.waitFor({ timeout: 5_000 });
+    problems.push(...(await announcedOnce(page, '/studio after Go live', /^Live data on\.$/)));
+    const valueOf = async () => (await readout.textContent())?.match(/sales: (-?[\d.]+)/)?.[1];
+    const first = await valueOf();
+    if (!first) problems.push('live journey: the live readout shows no value for the sales column');
+    await page.waitForFunction(
+      (before) => {
+        const card = [...document.querySelectorAll('main .card')].find((el) => /sales: /.test(el.textContent ?? ''));
+        return card && card.textContent?.match(/sales: (-?[\d.]+)/)?.[1] !== before;
+      },
+      first,
+      { timeout: 5_000 },
+    );
+    const liveOn = page.getByRole('button', { name: /Live on$/ });
+    if ((await liveOn.getAttribute('aria-pressed')) !== 'true') problems.push('live journey: the live switch is not marked as pressed while on');
+    problems.push(...(await checkA11y(page, '/studio with live data on')));
+
+    await liveOn.click();
+    problems.push(...(await announcedOnce(page, '/studio after turning live data off', /^Live data off\.$/)));
+    await readout.waitFor({ state: 'detached', timeout: 5_000 });
+    if ((await goLive.getAttribute('aria-pressed')) !== 'false') problems.push('live journey: the live switch still looks pressed after turning it off');
+  } catch (err) {
+    problems.push(`live journey stopped: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(serverEntry) || !fs.existsSync(clientIndex)) {
     console.error('smoke: build output missing. Run npm run build first.');
@@ -855,6 +939,9 @@ async function main() {
 
     // Retune the profile: saved answers shown, a change saved, and a failed save handled.
     await retuneJourney(browser, base, isLocalUrl, problems);
+
+    // A Pro account turns simulated live data on and off.
+    await liveJourney(browser, base, isLocalUrl, problems, env.DATABASE_URL);
 
     // The core journey again at a phone size with touch.
     await phoneJourney(browser, devices, base, isLocalUrl, problems);
