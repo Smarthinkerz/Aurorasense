@@ -4,7 +4,7 @@
 
 - **Backend** — Node 22 / Express / TypeScript, JWT auth, tier-gated Stripe billing, Socket.io realtime, deterministic AI mapping engine, optional OpenAI narrative enrichment.
 - **Frontend** — React 18 / TypeScript / Vite, React Three Fiber (5 environments), Tone.js sonification, Zustand, Tailwind v4.
-- **Tests** — server integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, analytics, and realtime socket access, plus client tests for every page, the data store, sonification, video recording, contrast, reduced motion and customer copy. A README test checks the plan prices, upload limits, environments, live mode and Node version stated here against the code. Run `npm test` from this folder, or `npm run test:coverage` for a coverage summary (CI runs this and fails below the floors set in each `vitest.config.ts`).
+- **Tests** — server integration tests covering auth, parsing, IDOR isolation, tier limits, mapping determinism, billing, analytics, and realtime socket access, plus client tests for every page, the data store, sonification, video recording, contrast, reduced motion and customer copy. README tests check the plan prices, upload limits, environments, live mode, video capture, image export, the 500 point cap, the quiz length and the Node version stated here against the code. Run `npm test` from this folder, or `npm run test:coverage` for a coverage summary (CI runs this and fails below the floors set in each `vitest.config.ts`).
 
 ---
 
