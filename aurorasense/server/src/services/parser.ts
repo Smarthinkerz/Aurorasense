@@ -112,7 +112,7 @@ export function parseJson(text: string, maxRows: number): ParsedDataset {
     const firstArray = Object.values(value).find((v) => Array.isArray(v));
     arr = (firstArray as unknown[]) ?? [value];
   } else {
-    throw new ParseError('JSON must be an array of objects or an object containing one.');
+    throw new ParseError('That JSON has no rows. Use a list of records, one per row, such as [{"city": "Muscat", "sales": 120}].');
   }
   const records = arr
     .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r))

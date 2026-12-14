@@ -101,3 +101,31 @@ describe('upload limit label', () => {
     expect(uploadLimitLabel(1.5 * 1024 * 1024)).toBe('1.5 MB');
   });
 });
+
+describe('plain messages for malformed requests', () => {
+  it('explains bad quiz answers without developer terms', async () => {
+    const token = await makeUser('quiz-errors@test.io');
+    const res = await request(app)
+      .put('/api/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ answers: 'abc' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Your quiz answers could not be saved. Answer the questions again.');
+  });
+
+  it('explains a bad live setting without developer terms', async () => {
+    const token = await makeUser('live-errors@test.io');
+    const res = await request(app)
+      .post('/api/datasets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'a,b\n1,2\n', sourceType: 'csv', live: 'maybe' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Choose whether live data is on or off.');
+  });
+
+  it('answers unknown API addresses with a short sentence', async () => {
+    const res = await request(app).get('/api/nothing-here');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Not found.' });
+  });
+});
