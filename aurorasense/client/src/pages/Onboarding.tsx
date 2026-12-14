@@ -27,6 +27,9 @@ const QUESTIONS: { q: string; options: string[] }[] = [
   { q: 'Contrast preference?', options: ['Soft and low-contrast', 'Gentle', 'Punchy', 'Maximum contrast'] },
 ];
 
+/** Number of quiz questions; the README and the server's trait extraction both assume it. */
+export const QUIZ_QUESTION_COUNT = QUESTIONS.length;
+
 /** Keeps the saved answers that still fit the questions, in order, stopping at the first one that does not. */
 export function savedAnswers(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
