@@ -20,10 +20,10 @@
 - No working deployment to check (last deployment record is the failed Railway production one from July 2026). npm run smoke against a local production build passes on main.
 
 ## Open pull requests
-- #67 Sign out other sessions when the password changes. Main merged into it twice this run (5c4b7e3 after #120, 4fe9d93 after #121), no conflicts. Locally lint, build, 221 server + 258 client tests and npm run smoke pass. Still waits for Fathi because it changes the database schema.
+- #67 Sign out other sessions when the password changes. Main merged into it twice this run (5c4b7e3 after #120, 4fe9d93 after #121), no conflicts. Locally lint, build, 221 server + 258 client tests and npm run smoke pass; CI green on 4fe9d93. Still waits for Fathi because it changes the database schema.
 
 ## Needs Fathi
-- Review and merge #67 (schema change: one new column with a default, added automatically at boot; nothing is deployed, so no production database is affected yet). Updated with main again this run (4fe9d93); all local checks pass.
+- Review and merge #67 (schema change: one new column with a default, added automatically at boot; nothing is deployed, so no production database is affected yet). Updated with main again this run (4fe9d93); CI and all local checks pass.
 - Hosting: nothing has deployed since the failed Railway deployments in July 2026. Decide where AuroraSense should run (Railway, the Alibaba server csb-fra, which may be paused, or elsewhere). Production needs JWT_SECRET, CLIENT_ORIGIN and a persistent volume for server/data (SQLite). OPENAI_API_KEY is optional (narration). The Dockerfile in aurorasense/ builds the single container. Rate limits are kept in memory per process, fine for one container.
 - Paid users cannot cancel a subscription in the app (no Stripe billing portal), so they also cannot delete their account. Decide whether to add a billing portal link (touches payments) or handle cancellations by hand.
 - Enterprise tier ($299) shows no features beyond Pro on the landing page because collaboration and API access are not built. Decide: build them, remove the tier, or add an honest "coming later" note to the card.
@@ -35,7 +35,7 @@
 
 ## Next steps (in order)
 1. Keep merging only on green CI plus local lint, type check, build, npm run budget, all tests and npm run smoke.
-2. If #67 is merged, rerun the two device check (sign in on two sockets, change password, the other is refused) and confirm live streams end for the signed out session; otherwise merge main into it again when main moves (check first whether another session already did) and confirm CI on 4fe9d93.
+2. If #67 is merged, rerun the two device check (sign in on two sockets, change password, the other is refused) and confirm live streams end for the signed out session; otherwise merge main into it again when main moves (check first whether another session already did).
 3. Pin the remaining README claims in a client test: the 15 question quiz count, PNG export on every plan and video capture Pro only, and the "up to 500 points" limit on the server side.
 4. Check the landing page plan cards against TIERS (prices, uploads, environments, live data, video) and pin them with a test, the same way as the README.
 5. If Fathi picks an email provider, build forgot password with the sender mocked in tests.
