@@ -48,6 +48,40 @@ describe('customer facing copy', () => {
     expect(offenders).toEqual([]);
   });
 
+  describe('sentences customers read', () => {
+    // String literals and JSX text that start with a capital letter and contain a
+    // space: notices, buttons, empty states, errors and page copy.
+    const LITERAL = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}\n]*[A-Za-z][^<>{}\n]*)</g;
+    const BRITISH =
+      /\b(colour|centre|visualis|personalis|organis|behaviour|analys(e|ing)|cancell(ed|ing)|favourite|licence|catalogue|optimis|recognis|synchronis)/i;
+    const JARGON =
+      /\b(invalid|endpoint|parsed?|array|index(es)?|true or false|payload|null|undefined|exception|server error|websocket|status code|stack trace)\b/i;
+    const SPACED_HYPHEN = / -{1,2} /;
+
+    const sentences = files
+      .filter((f) => f.endsWith('.ts') || f.endsWith('.tsx'))
+      .flatMap((f) =>
+        [...stripComments(fs.readFileSync(f, 'utf8')).matchAll(LITERAL)]
+          .map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').trim())
+          .filter((t) => /^[A-Z]/.test(t) && t.includes(' ') && !PAYMENTS_ALLOWLIST.some((a) => t.includes(a)))
+          .map((text) => ({ file: path.relative(root, f), text })),
+      );
+
+    it('finds the copy it is meant to check', () => {
+      const texts = sentences.map((s) => s.text);
+      expect(texts.some((t) => t.startsWith('Change password'))).toBe(true);
+      expect(texts.some((t) => /Paste/.test(t))).toBe(true);
+      expect(sentences.length).toBeGreaterThan(80);
+    });
+
+    it('use plain American English with no dash characters or developer terms', () => {
+      const problems = sentences
+        .filter(({ text }) => /[‒–—―]/.test(text) || SPACED_HYPHEN.test(text) || BRITISH.test(text) || JARGON.test(text))
+        .map(({ file, text }) => `${file}: ${text}`);
+      expect(problems).toEqual([]);
+    });
+  });
+
   it('does not advertise features that are not built', () => {
     const landing = stripComments(fs.readFileSync(path.join(root, 'src/pages/Landing.tsx'), 'utf8'));
     for (const claim of ['4K', 'SSO', 'Multi-user collaboration', 'API access', 'real dataset', 'live streams', 'live data feed']) {
