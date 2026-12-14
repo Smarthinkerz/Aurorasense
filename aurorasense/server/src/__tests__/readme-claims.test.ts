@@ -3,7 +3,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { TIERS } from '../services/tiers.js';
-import { ENVIRONMENTS } from '../services/synesthesia.js';
+import { ENVIRONMENTS, MAX_POINTS, defaultTraits, generateMapping, traitsFromAnswers } from '../services/synesthesia.js';
+import { analyze } from '../services/parser.js';
 
 // The README is what people read before trying the app, so its plan and limits claims are
 // checked against the code that enforces them. A change to either side fails here until
@@ -63,5 +64,42 @@ describe('README claims match the code', () => {
   it('asks for the Node version the server declares', () => {
     const min = serverPkg.engines.node.replace(/^>=\s*/, '').replace(/\.0$/, '');
     expect(readme).toContain(`Requires **Node >= ${min}**`);
+  });
+
+  it('marks video capture as paid only and image export as available on every plan', () => {
+    const mark = (on: boolean) => (on ? '✓' : '—');
+    expect(tierRow('Video capture (WebM, or MP4 in Safari)')).toEqual([
+      mark(TIERS.free.export4k),
+      mark(TIERS.pro.export4k),
+      mark(TIERS.enterprise.export4k),
+    ]);
+    expect(readme).toContain('PNG image export is available on every tier.');
+  });
+
+  it('caps a world at the number of points it states', () => {
+    expect(readme).toContain(`Emits up to ${MAX_POINTS} \`SensoryPoint\`s`);
+    const records = Array.from({ length: MAX_POINTS + 100 }, (_, i) => ({ step: String(i), value: String((i * 7) % 31) }));
+    const parsed = analyze(records);
+    const mapping = generateMapping({
+      environment: 'datascape',
+      columns: parsed.columns,
+      rows: parsed.rows,
+      traits: defaultTraits(),
+      datasetId: 'd-readme',
+      userId: 'u-readme',
+    });
+    expect(mapping.points).toHaveLength(MAX_POINTS);
+  });
+
+  it('describes a quiz with as many questions as the trait extraction reads', () => {
+    // The last question the server reads sets contrast; one past it must change nothing.
+    const base = Array.from({ length: 16 }, () => 1);
+    const lastChanged = [...base];
+    lastChanged[14] = 3;
+    const pastLast = [...base];
+    pastLast[15] = 3;
+    expect(traitsFromAnswers(lastChanged)).not.toEqual(traitsFromAnswers(base));
+    expect(traitsFromAnswers(pastLast)).toEqual(traitsFromAnswers(base));
+    expect(readme).toContain('take the 15-question cognitive quiz');
   });
 });

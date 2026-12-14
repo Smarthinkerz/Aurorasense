@@ -132,6 +132,9 @@ export function sampleEvenly<T>(rows: T[], max: number): T[] {
   return Array.from({ length: limit }, (_, i) => rows[Math.round((i * (rows.length - 1)) / (limit - 1))]);
 }
 
+/** Most points one generated world draws; larger datasets are sampled evenly down to this. */
+export const MAX_POINTS = 500;
+
 export function generateMapping(opts: {
   environment: Environment;
   columns: ColumnStats[];
@@ -142,7 +145,7 @@ export function generateMapping(opts: {
   maxPoints?: number;
 }): SynestheticMapping {
   const { environment, columns, rows, traits, datasetId, userId } = opts;
-  const maxPoints = opts.maxPoints ?? 500;
+  const maxPoints = opts.maxPoints ?? MAX_POINTS;
   const seed = seedFrom(datasetId, userId, environment);
   const rand = mulberry32(seed);
 
