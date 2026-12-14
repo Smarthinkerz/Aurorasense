@@ -62,7 +62,9 @@ describe('parseJson', () => {
 
   it('rejects JSON without usable rows', () => {
     expect(() => parseJson('[1,2,3]', 100)).toThrow();
-    expect(() => parseJson('"text"', 100)).toThrow();
+    expect(() => parseJson('"text"', 100)).toThrow(
+      'That JSON has no rows. Use a list of records, one per row, such as [{"city": "Muscat", "sales": 120}].',
+    );
   });
 });
 

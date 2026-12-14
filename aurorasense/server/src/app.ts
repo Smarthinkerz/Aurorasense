@@ -125,7 +125,7 @@ export function createApp() {
     app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(clientDist, 'index.html')));
   }
 
-  app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint not found.' }));
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // Central error handler
   app.use((err: Error & { status?: number }, req: express.Request, res: express.Response, _next: express.NextFunction) => {

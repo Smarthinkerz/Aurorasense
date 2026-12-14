@@ -97,7 +97,7 @@ export function attachRealtime(server: http.Server) {
         joinTimes.push(now);
         const datasetId = normalizeDatasetId(payload);
         if (!datasetId) {
-          socket.emit('stream:error', { error: 'Invalid stream request.' });
+          socket.emit('stream:error', { error: 'Live data could not start. Reload the page and try again.' });
           return;
         }
         const current = users.findById(socket.data.userId);
@@ -140,7 +140,7 @@ export function attachRealtime(server: http.Server) {
         }
       } catch (err) {
         console.error('stream:join failed', err);
-        socket.emit('stream:error', { error: 'Could not start the stream.' });
+        socket.emit('stream:error', { error: 'Live data could not start. Try again in a moment.' });
       }
     });
 
