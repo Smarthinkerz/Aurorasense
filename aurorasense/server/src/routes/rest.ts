@@ -102,7 +102,7 @@ profileRouter.get('/', (req, res) => {
 
 profileRouter.put('/', (req, res) => {
   const body = z.object({ answers: z.array(z.number().int().min(0).max(3)).min(1).max(30) }).safeParse(req.body);
-  if (!body.success) return res.status(400).json({ error: 'Send quiz answers as an array of option indexes.' });
+  if (!body.success) return res.status(400).json({ error: 'Your quiz answers could not be saved. Answer the questions again.' });
 
   const traits = traitsFromAnswers(body.data.answers);
   const profile = profiles.upsert(req.user!.id, {

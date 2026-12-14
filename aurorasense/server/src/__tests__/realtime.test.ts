@@ -165,7 +165,7 @@ describe('stream request validation', () => {
     for (const bad of [42, '', 'x'.repeat(80), { datasetId: 'x'.repeat(80) }, { other: 'field' }, null]) {
       s.emit('stream:join', bad);
       const evt = await nextEvent(s, ['stream:error', 'stream:tick']);
-      expect(evt).toEqual({ name: 'stream:error', data: { error: 'Invalid stream request.' } });
+      expect(evt).toEqual({ name: 'stream:error', data: { error: 'Live data could not start. Reload the page and try again.' } });
     }
   });
 
@@ -203,7 +203,7 @@ describe('stream request validation', () => {
       await nextEvent(s, ['connect']);
       s.emit('stream:join', { datasetId: owner.datasetId });
       const evt = await nextEvent(s, ['stream:error', 'stream:tick']);
-      expect(evt).toEqual({ name: 'stream:error', data: { error: 'Could not start the stream.' } });
+      expect(evt).toEqual({ name: 'stream:error', data: { error: 'Live data could not start. Try again in a moment.' } });
       expect(quiet).toHaveBeenCalled();
     } finally {
       spy.mockRestore();

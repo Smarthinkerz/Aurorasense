@@ -82,7 +82,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       // Multipart forms send strings, so "false" must stay false.
       live: z
         .union([z.boolean(), z.enum(['true', 'false', '1', '0', 'on', 'off'])], {
-          error: 'Set live to true or false.',
+          error: 'Choose whether live data is on or off.',
         })
         .transform((v) => v === true || v === 'true' || v === '1' || v === 'on')
         .optional(),
@@ -169,7 +169,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
           : parseCsv(text, config.maxStoredRows);
   } catch (err) {
     // Only messages written for customers are shown; anything else gets a general sentence.
-    const message = err instanceof ParseError ? err.message : 'The file could not be parsed.';
+    const message = err instanceof ParseError ? err.message : 'Check that it is CSV, Excel, JSON or plain text.';
     return res.status(422).json({ error: `Couldn't read that data: ${message}` });
   }
 
