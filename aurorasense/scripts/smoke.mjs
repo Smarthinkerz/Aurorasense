@@ -142,7 +142,8 @@ async function keepsFocus(page, after) {
 
 /**
  * Register, skip the quiz, paste data, generate, play and step points using only the keyboard,
- * then the dataset delete confirmation and the Account page (password errors, download, delete).
+ * then the dataset delete confirmation and the Account page (password errors, a successful password
+ * change, download, delete).
  */
 async function keyboardJourney(browser, base, isLocalUrl, problems) {
   const context = await browser.newContext();
@@ -158,6 +159,7 @@ async function keyboardJourney(browser, base, isLocalUrl, problems) {
     await page.keyboard.press(key);
     await keepsFocus(page, after);
   };
+  const password = `Keys-${crypto.randomBytes(8).toString('hex')}`;
   try {
     await page.goto(base + '/auth', { waitUntil: 'networkidle' });
     await tabTo(page, /^button\[type=button\] Create account$/, 'the Create account switch');
@@ -167,7 +169,7 @@ async function keyboardJourney(browser, base, isLocalUrl, problems) {
     await tabTo(page, /#auth-email /, 'the email field');
     await page.keyboard.type(`keyboard-${Date.now()}@example.com`);
     await tabTo(page, /#auth-password /, 'the password field');
-    await page.keyboard.type(`Keys-${crypto.randomBytes(8).toString('hex')}`);
+    await page.keyboard.type(password);
     await page.keyboard.press('Enter');
     await page.waitForURL(/\/(onboarding|studio)/, { timeout: 10_000 });
 
@@ -258,12 +260,27 @@ async function keyboardJourney(browser, base, isLocalUrl, problems) {
     await page.waitForTimeout(150);
     if (!/#current-password /.test((await focused(page)) ?? '')) throw new Error(`keyboard: a wrong current password should put focus on that field, it went to ${(await focused(page)) ?? 'page body'}`);
 
+    // Fix the current password and press Change password: focus stays on the button and the
+    // success is announced by exactly one live region.
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(password);
+    await tabTo(page, /^button\[type=submit\] Change password$/, 'Change password');
+    await page.keyboard.press('Enter');
+    await page.getByRole('status').filter({ hasText: /^Your password was changed/ }).waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(150);
+    if (!/^button\[type=submit\] Change password$/.test((await focused(page)) ?? '')) {
+      throw new Error(`keyboard: after a password change focus should stay on Change password, it went to ${(await focused(page)) ?? 'page body'}`);
+    }
+    problems.push(...(await announcedOnce(page, '/account after a password change', /^Your password was changed/)));
+    problems.push(...(await checkA11y(page, '/account after a password change')));
+
     await tabTo(page, /Download my data$/, 'Download my data');
     const download = page.waitForEvent('download', { timeout: 10_000 });
     await page.keyboard.press('Enter');
     await download;
     await page.getByText('Your data was downloaded.').waitFor({ timeout: 5_000 });
     await keepsFocus(page, 'Download my data');
+    problems.push(...(await announcedOnce(page, '/account after a download', /^Your data was downloaded\.$/)));
 
     await tabTo(page, /Delete my account$/, 'Delete my account');
     await page.keyboard.press('Enter');
