@@ -621,7 +621,8 @@ async function retuneJourney(browser, base, isLocalUrl, problems) {
 /**
  * A Pro account turns live data on and off from the Studio: the switch is announced once,
  * simulated ticks for the dataset's number column arrive and change, and turning it off
- * clears the readout. The account is promoted to Pro directly in the throwaway database,
+ * clears the readout. Deleting the dataset in a second tab while live ends the stream with one
+ * plain message. The account is promoted to Pro directly in the throwaway database,
  * so no payment provider is involved.
  */
 async function liveJourney(browser, base, isLocalUrl, problems, dbPath) {
@@ -695,6 +696,32 @@ async function liveJourney(browser, base, isLocalUrl, problems, dbPath) {
     problems.push(...(await announcedOnce(page, '/studio after turning live data off', /^Live data off\.$/)));
     await readout.waitFor({ state: 'detached', timeout: 5_000 });
     if ((await goLive.getAttribute('aria-pressed')) !== 'false') problems.push('live journey: the live switch still looks pressed after turning it off');
+
+    // Deleting the dataset in another tab while live data is on: the server notices on its next
+    // tick, says why once, and the switch turns off.
+    await goLive.click();
+    await readout.waitFor({ timeout: 5_000 });
+    const other = await context.newPage();
+    other.on('pageerror', (err) => problems.push(`page error on ${other.url()} (live journey, second tab): ${err.message}`));
+    other.on('console', (msg) => {
+      if (isProblemMessage(msg.type(), msg.text())) problems.push(`console ${msg.type()} on ${other.url()} (live journey, second tab): ${msg.text()}`);
+    });
+    await other.goto(base + '/studio', { waitUntil: 'networkidle' });
+    await other.locator('button[aria-label^="Delete "]').first().click();
+    const confirm = other.getByRole('group', { name: /^Confirm delete / });
+    await confirm.waitFor({ timeout: 5_000 });
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+    await confirm.waitFor({ state: 'detached', timeout: 5_000 });
+    await other.close();
+    const deletedMessage = 'This dataset was deleted, so its live data stopped.';
+    await page.waitForFunction(
+      (text) => [...document.querySelectorAll('[role="status"],[role="alert"]')].some((el) => el.textContent?.trim() === text),
+      deletedMessage,
+      { timeout: 5_000 },
+    );
+    problems.push(...(await announcedOnce(page, '/studio after the dataset was deleted in another tab', /^This dataset was deleted, so its live data stopped\.$/)));
+    await readout.waitFor({ state: 'detached', timeout: 5_000 });
+    if ((await page.getByRole('button', { name: /Live on$/ }).count()) !== 0) problems.push('live journey: the live switch still says Live on after the dataset was deleted');
   } catch (err) {
     problems.push(`live journey stopped: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
