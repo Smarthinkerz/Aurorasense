@@ -1,4 +1,5 @@
 import { parse } from 'csv-parse/sync';
+import { COLUMN_NAMES_TOO_LONG, MAX_COLUMNS, MAX_NAME_OVERHEAD, TOO_MANY_COLUMNS, uniqueHeaders } from './columns.js';
 import { detectDelimiter, stripSepHint } from './delimiter.js';
 
 export type Row = Record<string, string | number | null>;
@@ -78,9 +79,16 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
   // An Excel style `sep=;` first line names the delimiter; it is not the header.
   const { text, delimiter: hinted } = stripSepHint(input);
   let records: Record<string, string>[];
+  let names: string[] = [];
+  let unnamed = new Set<number>();
   try {
     records = parse(text, {
-    columns: true,
+    columns: (header: string[]) => {
+      if (header.length > MAX_COLUMNS) throw new ParseError(TOO_MANY_COLUMNS);
+      unnamed = new Set(header.flatMap((cell, i) => (cell.trim() === '' ? [i] : [])));
+      names = uniqueHeaders(header);
+      return names;
+    },
     // Comma, tab (pasted from a spreadsheet), semicolon or pipe.
     delimiter: hinted ?? detectDelimiter(text.slice(0, 64 * 1024)),
     skip_empty_lines: true,
@@ -92,10 +100,14 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
     to: maxRows + 1,
     });
   } catch (err) {
+    if (err instanceof ParseError) throw err;
     throw new ParseError(csvErrorMessage(err));
   }
   const truncated = records.length > maxRows;
-  return { ...analyze(records.slice(0, maxRows)), truncated };
+  const kept = records.slice(0, maxRows);
+  // Lines that end in a separator make a column with no name and no values. It is not data.
+  const columns = names.filter((name, i) => !unnamed.has(i) || kept.some((r) => (r[name] ?? '').trim() !== ''));
+  return { ...analyze(kept, columns), truncated };
 }
 
 export function parseJson(text: string, maxRows: number): ParsedDataset {
@@ -144,12 +156,33 @@ export function parseText(text: string, maxRows: number): ParsedDataset {
   return analyze(records);
 }
 
-export function analyze(records: Record<string, string>[]): ParsedDataset {
+/** Every column found in any record, in the order first seen. The first record may lack some. */
+function columnNames(records: Record<string, string>[]): string[] {
+  const names = new Set<string>();
+  for (const record of records) {
+    for (const name of Object.keys(record)) {
+      names.add(name);
+      if (names.size > MAX_COLUMNS) throw new ParseError(TOO_MANY_COLUMNS);
+    }
+  }
+  return [...names];
+}
+
+/** Reads a cell. A short record must not fall through to Object.prototype ("constructor"). */
+function cell(record: Record<string, string>, name: string): string {
+  return Object.hasOwn(record, name) ? (record[name] ?? '').toString().trim() : '';
+}
+
+/** Pass `header` when the source declares its columns, so a declared column is kept as is. */
+export function analyze(records: Record<string, string>[], header?: string[]): ParsedDataset {
   if (!records.length) throw new ParseError('The file contains no data rows.');
-  const names = Object.keys(records[0]);
+  const names = header ?? columnNames(records);
+  if (!names.length) throw new ParseError('The file contains no data rows.');
+  const nameLength = names.reduce((total, name) => total + name.length, 0);
+  if (nameLength * records.length > MAX_NAME_OVERHEAD) throw new ParseError(COLUMN_NAMES_TOO_LONG);
   const decimalCommaColumns = new Set<string>();
   const columns: ColumnStats[] = names.map((name) => {
-    const raw = records.map((r) => (r[name] ?? '').toString().trim());
+    const raw = records.map((r) => cell(r, name));
     const nonEmpty = raw.filter((v) => v !== '');
     const nullCount = raw.length - nonEmpty.length;
     const decimalComma = usesDecimalComma(nonEmpty);
@@ -198,7 +231,7 @@ export function analyze(records: Record<string, string>[]): ParsedDataset {
   const rows: Row[] = records.map((r) => {
     const out: Row = {};
     for (const col of columns) {
-      const v = (r[col.name] ?? '').toString().trim();
+      const v = cell(r, col.name);
       if (v === '') out[col.name] = null;
       else if (col.kind === 'numeric') {
         const n = toNumber(v, decimalCommaColumns.has(col.name));
