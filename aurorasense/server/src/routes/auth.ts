@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { exportForUser, users, profiles } from '../db.js';
 import { requireAuth, signToken } from '../middleware/auth.js';
+import { handleAsync } from '../middleware/async.js';
 
 export const authRouter = Router();
 
@@ -17,7 +18,7 @@ const credentials = z.object({
     .optional(),
 });
 
-authRouter.post('/register', async (req, res) => {
+authRouter.post('/register', handleAsync(async (req, res) => {
   const parsed = credentials.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
   const { email, password, name } = parsed.data;
@@ -32,9 +33,9 @@ authRouter.post('/register', async (req, res) => {
     name: name || email.split('@')[0],
   });
   res.status(201).json({ token: signToken(user), user: publicUser(user) });
-});
+}));
 
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', handleAsync(async (req, res) => {
   const parsed = credentials.pick({ email: true, password: true }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
 
@@ -45,7 +46,7 @@ authRouter.post('/login', async (req, res) => {
   // Tells the client whether the cognitive quiz was taken, so the Studio can offer it.
   const hasProfile = !!profiles.findByUserId(user.id);
   res.json({ token: signToken(user), user: publicUser(user), hasProfile });
-});
+}));
 
 authRouter.get('/me', requireAuth, (req, res) => {
   const user = users.findById(req.user!.id);
@@ -67,7 +68,7 @@ const passwordChange = z.object({
     .max(200, 'New password can be at most 200 characters.'),
 });
 
-authRouter.post('/password', requireAuth, async (req, res) => {
+authRouter.post('/password', requireAuth, handleAsync(async (req, res) => {
   const parsed = passwordChange.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
   const { currentPassword, newPassword } = parsed.data;
@@ -83,7 +84,7 @@ authRouter.post('/password', requireAuth, async (req, res) => {
   users.setPassword(user.id, await bcrypt.hash(newPassword, 12));
   // Older tokens stop working now; this session continues with a fresh one.
   res.json({ ok: true, token: signToken(users.findById(user.id)!) });
-});
+}));
 
 // Lets a signed in user download a copy of everything stored about them.
 authRouter.get('/export', requireAuth, (req, res) => {
@@ -99,7 +100,7 @@ const accountDeletion = z.object({
   password: z.string({ error: 'Enter your password to confirm.' }).min(1, 'Enter your password to confirm.'),
 });
 
-authRouter.delete('/account', requireAuth, async (req, res) => {
+authRouter.delete('/account', requireAuth, handleAsync(async (req, res) => {
   const parsed = accountDeletion.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
 
@@ -118,7 +119,7 @@ authRouter.delete('/account', requireAuth, async (req, res) => {
   }
   users.deleteWithData(user.id);
   res.json({ ok: true });
-});
+}));
 
 function publicUser(u: { id: string; email: string; name: string; tier: string }) {
   return { id: u.id, email: u.email, name: u.name, tier: u.tier };
