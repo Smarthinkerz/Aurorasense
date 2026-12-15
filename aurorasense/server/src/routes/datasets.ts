@@ -197,6 +197,8 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       truncated: parsed.truncated === true,
       // Workbooks only: which sheet was read and how many a person can see, so the app can say the others were skipped.
       ...(sheets ? { sheets } : {}),
+      // Plain text only: the most used words are kept, so the app can say when others were left out.
+      ...(parsed.words ? { words: parsed.words } : {}),
     });
   } catch (err) {
     // A storage failure is not a problem with the person's data, and its text is not for customers.

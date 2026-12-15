@@ -203,6 +203,23 @@ describe('Studio', () => {
     await waitFor(() => expect(status.textContent).toBe('"Single" parsed: 3 rows.'));
   });
 
+  it.each([
+    [{ kept: 200, found: 1350 }, '"Notes" parsed: the 200 most used words were kept out of 1,350 different words.'],
+    [{ kept: 200, found: 200 }, '"Notes" parsed: 200 rows.'],
+  ])('says when a text upload left words out: %j', async (words, message) => {
+    route({
+      ...baseHandlers,
+      'POST /api/datasets': () =>
+        json({ dataset: { ...dataset, id: 'd6', name: 'Notes', rowCount: 200 }, truncated: false, words }),
+    });
+    const { container } = renderStudio();
+    await screen.findByRole('button', { name: 'Delete sales.csv' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['words'], 'Notes.txt', { type: 'text/plain' })] } });
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status.textContent).toBe(message));
+  });
+
   it('groups thousands in the trimmed upload message', async () => {
     route({
       ...baseHandlers,

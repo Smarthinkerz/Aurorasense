@@ -23,9 +23,13 @@ export interface ParsedDataset {
   rowCount: number;
   /** True when the source had more rows than were stored. */
   truncated?: boolean;
+  /** Plain text only: how many different words were kept and how many the text had. */
+  words?: { kept: number; found: number };
 }
 
 const MAX_CATEGORIES = 24;
+/** Most words kept from plain text, most used first. */
+export const MAX_WORDS = 200;
 
 /**
  * Decides whether a column writes decimals with a comma ("1,5" or "1.234,5"), as
@@ -151,10 +155,10 @@ export function parseText(text: string, maxRows: number): ParsedDataset {
   for (const w of words) freq.set(w, (freq.get(w) || 0) + 1);
   const records = [...freq.entries()]
     .sort((a, b) => b[1] - a[1])
-    .slice(0, Math.min(maxRows, 200))
+    .slice(0, Math.min(maxRows, MAX_WORDS))
     .map(([word, count]) => ({ word, count: String(count) }));
   if (!records.length) throw new ParseError('No words found in the text.');
-  return analyze(records);
+  return { ...analyze(records), words: { kept: records.length, found: freq.size } };
 }
 
 /** Every column found in any record, in the order first seen. The first record may lack some. */
