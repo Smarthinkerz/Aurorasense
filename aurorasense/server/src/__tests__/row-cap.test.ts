@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../app.js';
 import { config } from '../config.js';
 import { users } from '../db.js';
+import { MAX_WORDS } from '../services/parser.js';
 import { MAX_POINTS } from '../services/synesthesia.js';
 
 // No outbound requests: the app runs in process against an in memory SQLite database.
@@ -78,5 +79,34 @@ describe('stored row cap through the upload API', () => {
     expect(res.status).toBe(201);
     expect(res.body.dataset.rowCount).toBe(config.maxStoredRows);
     expect(res.body.truncated).toBe(true);
+  });
+
+  it('reports how many different words a text had when only the most used are kept', async () => {
+    const token = await proUser();
+    const word = (i: number) => `word${String(i).padStart(4, '0')}`;
+    const send = (count: number, name: string) =>
+      request(app)
+        .post('/api/datasets')
+        .set('Authorization', `Bearer ${token}`)
+        // The last word is used twice, so it must survive the cut.
+        .attach('file', Buffer.from([...Array.from({ length: count }, (_, i) => word(i)), word(count - 1)].join(' ')), name);
+
+    const over = await send(MAX_WORDS + 50, 'long.txt');
+    expect(over.status).toBe(201);
+    expect(over.body.words).toEqual({ kept: MAX_WORDS, found: MAX_WORDS + 50 });
+    expect(over.body.dataset.rowCount).toBe(MAX_WORDS);
+    const stored = await request(app)
+      .get(`/api/datasets/${over.body.dataset.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(stored.body.dataset.rows[0]).toEqual({ word: word(MAX_WORDS + 49), count: 2 });
+
+    const at = await send(MAX_WORDS, 'short.txt');
+    expect(at.body.words).toEqual({ kept: MAX_WORDS, found: MAX_WORDS });
+
+    const table = await request(app)
+      .post('/api/datasets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Table', sourceType: 'csv', content: csv(3) });
+    expect(table.body).not.toHaveProperty('words');
   });
 });

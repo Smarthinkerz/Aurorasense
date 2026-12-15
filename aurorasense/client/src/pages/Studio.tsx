@@ -59,12 +59,14 @@ export default function Studio() {
 
   /* ------------------------------ Upload ------------------------------ */
   const announceParsed = useCallback(
-    async (res: { dataset: DatasetSummary; truncated?: boolean; sheets?: { read: string; count: number } }) => {
+    async (res: { dataset: DatasetSummary; truncated?: boolean; sheets?: { read: string; count: number }; words?: { kept: number; found: number } }) => {
       await studio.loadDatasets();
       studio.selectDataset(res.dataset.id);
       const parsed = res.truncated
         ? `"${res.dataset.name}" parsed: the first ${rowLabel(res.dataset.rowCount)} were kept. Larger files are trimmed to this limit.`
-        : `"${res.dataset.name}" parsed: ${rowLabel(res.dataset.rowCount)}.`;
+        : res.words && res.words.found > res.words.kept
+          ? `"${res.dataset.name}" parsed: the ${readableNumber(res.words.kept)} most used words were kept out of ${readableNumber(res.words.found)} different words.`
+          : `"${res.dataset.name}" parsed: ${rowLabel(res.dataset.rowCount)}.`;
       setNotice(res.sheets && res.sheets.count > 1 ? `${parsed} ${otherSheetsNote(res.sheets.read, res.sheets.count)}` : parsed);
     },
     [studio],
