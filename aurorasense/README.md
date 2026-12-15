@@ -92,7 +92,7 @@ Tier limits are enforced **server-side** (HTTP 402 with machine-readable `code`)
 
 `server/src/services/synesthesia.ts` is the core. For each (dataset, user, environment) it:
 
-1. Analyzes columns (numeric / categorical / datetime / text with stats).
+1. Analyzes columns (numeric / categorical / datetime / text with stats). Number columns may carry one currency (`$1,200`, `OMR 12.500`), a percent sign, accounting parentheses for losses, and `N/A` style marks for missing values; a column that mixes currencies stays text.
 2. Loads the user's cognitive profile from the quiz (learning style, color sensitivity, motion tolerance, tonal scale, spatial density, contrast).
 3. Seeds a deterministic PRNG from `sha256(datasetId|userId|environment)` — the same data always produces the same world for the same person, but every person's world is different.
 4. Emits up to 500 `SensoryPoint`s (position, size, HSL color, musical note in the user's preferred scale, velocity) plus palette, motion parameters, and an audio spec (scale, tempo, reverb) consumed by Tone.js on the client.

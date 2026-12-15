@@ -1,6 +1,7 @@
 import { parse } from 'csv-parse/sync';
 import { COLUMN_NAMES_TOO_LONG, MAX_COLUMNS, MAX_NAME_OVERHEAD, TOO_MANY_COLUMNS, uniqueHeaders } from './columns.js';
 import { detectDelimiter, stripSepHint } from './delimiter.js';
+import { isMissingMark, unitReader } from './numbers.js';
 
 export type Row = Record<string, string | number | null>;
 
@@ -180,17 +181,21 @@ export function analyze(records: Record<string, string>[], header?: string[]): P
   if (!names.length) throw new ParseError('The file contains no data rows.');
   const nameLength = names.reduce((total, name) => total + name.length, 0);
   if (nameLength * records.length > MAX_NAME_OVERHEAD) throw new ParseError(COLUMN_NAMES_TOO_LONG);
-  const decimalCommaColumns = new Set<string>();
+  /** How to read a cell of each number column. */
+  const readers = new Map<string, (v: string) => number>();
   const columns: ColumnStats[] = names.map((name) => {
     const raw = records.map((r) => cell(r, name));
     const nonEmpty = raw.filter((v) => v !== '');
     const nullCount = raw.length - nonEmpty.length;
-    const decimalComma = usesDecimalComma(nonEmpty);
-    if (decimalComma) decimalCommaColumns.add(name);
-    const nums = nonEmpty.map((v) => toNumber(v, decimalComma)).filter((n) => Number.isFinite(n));
-    const numericRatio = nonEmpty.length ? nums.length / nonEmpty.length : 0;
+    const present = nonEmpty.filter((v) => !isMissingMark(v));
+    const plain = unitReader(present);
+    const texts = plain ? present.map(plain) : present;
+    const decimalComma = usesDecimalComma(texts);
+    const nums = texts.map((v) => toNumber(v, decimalComma)).filter((n) => Number.isFinite(n));
+    const numericRatio = present.length ? nums.length / present.length : 0;
 
-    if (nonEmpty.length && numericRatio > 0.85) {
+    if (numericRatio > 0.85) {
+      readers.set(name, (v) => (isMissingMark(v) ? NaN : toNumber(plain ? plain(v) : v, decimalComma)));
       // A loop, not Math.min(...nums): spreading a large column overflows the call stack.
       let min = Infinity;
       let max = -Infinity;
@@ -207,7 +212,7 @@ export function analyze(records: Record<string, string>[], header?: string[]): P
         max,
         mean,
         stddev: Math.sqrt(variance),
-        nullCount,
+        nullCount: raw.length - present.length,
       };
     }
     const dateRatio = nonEmpty.length
@@ -234,7 +239,7 @@ export function analyze(records: Record<string, string>[], header?: string[]): P
       const v = cell(r, col.name);
       if (v === '') out[col.name] = null;
       else if (col.kind === 'numeric') {
-        const n = toNumber(v, decimalCommaColumns.has(col.name));
+        const n = readers.get(col.name)!(v);
         out[col.name] = Number.isFinite(n) ? n : null;
       } else out[col.name] = v;
     }
