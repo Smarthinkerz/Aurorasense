@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { SYSTEM_EVENT_PREFIX, datasets, events, mappings, profiles, users } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
+import { handleAsync } from '../middleware/async.js';
 import {
   ENVIRONMENTS,
   defaultTraits,
@@ -44,7 +45,7 @@ const generateLimiter = rateLimit({
   message: { error: MAPPING_RATE_MESSAGE, code: 'RATE_LIMIT' },
 });
 
-mappingsRouter.post('/generate', generateLimiter, async (req, res) => {
+mappingsRouter.post('/generate', generateLimiter, handleAsync(async (req, res) => {
   const body = z
     .object({
       datasetId: z.string({ error: 'Choose a dataset first.' }).min(1, 'Choose a dataset first.'),
@@ -81,7 +82,7 @@ mappingsRouter.post('/generate', generateLimiter, async (req, res) => {
 
   const saved = mappings.create({ datasetId: dataset.id, environment, config: JSON.stringify(mapping) });
   res.json({ mappingId: saved.id, mapping });
-});
+}));
 
 /* ------------------------------ Profile ------------------------------- */
 
