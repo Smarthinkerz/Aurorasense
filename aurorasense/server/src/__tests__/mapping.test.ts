@@ -29,7 +29,7 @@ describe('generateMapping dimension rules', () => {
     expect(mapping.points.map((p) => p.category)).toEqual(['North', 'South', 'East', 'North']);
   });
 
-  it('orders datetime X by row position', () => {
+  it('runs datetime X from the earliest to the latest date', () => {
     const { parsed, mapping } = map('date,v\n2026-01-01,5\n2026-02-01,1\n2026-03-01,9\n');
     expect(parsed.columns.find((c) => c.name === 'date')?.kind).toBe('datetime');
     const xs = mapping.points.map((p) => p.x);
