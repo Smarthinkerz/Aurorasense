@@ -29,7 +29,7 @@ describe('generateMapping dimension rules', () => {
     expect(mapping.points.map((p) => p.category)).toEqual(['North', 'South', 'East', 'North']);
   });
 
-  it('orders datetime X by row position', () => {
+  it('runs datetime X from the earliest to the latest date', () => {
     const { parsed, mapping } = map('date,v\n2026-01-01,5\n2026-02-01,1\n2026-03-01,9\n');
     expect(parsed.columns.find((c) => c.name === 'date')?.kind).toBe('datetime');
     const xs = mapping.points.map((p) => p.x);
@@ -108,5 +108,44 @@ describe('point budget', () => {
     const { mapping } = map(`a,b\n${body}\n`);
     expect(mapping.points).toHaveLength(500);
     expect(mapping.stats.rowCount).toBe(600);
+  });
+});
+
+describe('columns that should not shape the world', () => {
+  const lines = (n: number, row: (i: number) => string) => Array.from({ length: n }, (_, i) => row(i)).join('\n');
+
+  it.each(['id', 'ID', 'Order ID', 'customer_id', 'userId', 'Row No.', '#', 'S/N', 'index'])(
+    'ignores the record number column %j',
+    (name) => {
+      const { mapping } = map(`${name},region,score\n${lines(50, (i) => `${i + 1},${i % 2 ? 'N' : 'S'},${i % 5}`)}\n`);
+      expect(Object.values(mapping.dimensions)).not.toContain(name);
+      expect(mapping.dimensions).toMatchObject({ y: 'score', sound: 'score', color: 'region' });
+      expect(mapping.narrative).toContain('"score" ranges from');
+      expect(mapping.narrative).not.toContain(`"${name}"`);
+      // The dataset still reports every column it has.
+      expect(mapping.stats.numericColumns).toBe(2);
+    },
+  );
+
+  it.each([
+    ['a repeated number', 'No', (i: number) => i % 10],
+    ['a measure that is not whole', 'Index', (i: number) => i + 0.5],
+    ['a name that only ends in the same letters', 'paid', (i: number) => i * 100],
+    ['a count', 'Units', (i: number) => i * 100],
+  ])('still uses %s', (_why, name, value) => {
+    const { mapping } = map(`${name},score\n${lines(50, (i) => `${value(i)},${(i % 5) / 100}`)}\n`);
+    expect(mapping.dimensions.y).toBe(name);
+  });
+
+  it('uses a record number when it is the only number', () => {
+    const { mapping } = map('id,city\n1,Muscat\n2,Sohar\n3,Nizwa\n');
+    expect(mapping.dimensions.y).toBe('id');
+  });
+
+  it('does not give color, position or labels to a blank column', () => {
+    const { mapping } = map('notes,region,score\n,North,1\n,South,2\n,North,3\n');
+    expect(Object.values(mapping.dimensions)).not.toContain('notes');
+    expect(mapping.dimensions).toMatchObject({ color: 'region', label: 'region' });
+    expect(mapping.points.map((p) => p.category)).toEqual(['North', 'South', 'North']);
   });
 });

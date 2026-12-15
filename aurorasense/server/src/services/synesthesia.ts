@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 import type { ColumnStats, Row } from './parser.js';
 import { config } from '../config.js';
+import { dateReader } from './dates.js';
 
 export type Environment = 'datascape' | 'neuralweb' | 'ocean' | 'cosmic' | 'geometric';
 
@@ -132,6 +133,24 @@ export function sampleEvenly<T>(rows: T[], max: number): T[] {
   return Array.from({ length: limit }, (_, i) => rows[Math.round((i * (rows.length - 1)) / (limit - 1))]);
 }
 
+/** "id", "Order ID", "customer_id", "userId", "#", "S/N", "Row No.", "index" and the like. */
+const RECORD_NUMBER_NAME = /^(#|s\/?n|idx|index|serial|row)$|(^|[\s_.-])(id|no\.?|nr\.?|number|index)$|[a-z]I[dD]$/;
+
+/** True for a column that numbers the records: named like one, and a different whole number in every row. */
+function isRecordNumber(name: string, rows: Row[]): boolean {
+  if (!RECORD_NUMBER_NAME.test(name) && !RECORD_NUMBER_NAME.test(name.toLowerCase())) return false;
+  const values = rows.map((r) => r[name]).filter((v) => v !== null && v !== undefined);
+  return values.every((v) => Number.isInteger(v)) && new Set(values).size === values.length;
+}
+
+/** Oldest first. Rows with no readable date go last; equal dates keep the order of the file. */
+function sortByTime(rows: Row[], timeOf: (row: Row) => number | null): Row[] {
+  return rows
+    .map((row) => ({ row, at: timeOf(row) ?? Infinity }))
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map((r) => r.row);
+}
+
 /** Most points one generated world draws; larger datasets are sampled evenly down to this. */
 export const MAX_POINTS = 500;
 
@@ -149,10 +168,14 @@ export function generateMapping(opts: {
   const seed = seedFrom(datasetId, userId, environment);
   const rand = mulberry32(seed);
 
-  const numeric = columns.filter((c) => c.kind === 'numeric');
-  const categorical = columns.filter((c) => c.kind === 'categorical');
-  const datetime = columns.filter((c) => c.kind === 'datetime');
-  const textCols = columns.filter((c) => c.kind === 'text' || c.kind === 'categorical');
+  // Blank columns say nothing, and record numbers only count rows: neither should shape the world.
+  const useful = columns.filter((c) => c.nullCount < rows.length);
+  const measures = useful.filter((c) => c.kind === 'numeric' && !isRecordNumber(c.name, rows));
+  // When a record number is the only number there is, it is better than none.
+  const numeric = measures.length ? measures : useful.filter((c) => c.kind === 'numeric');
+  const categorical = useful.filter((c) => c.kind === 'categorical');
+  const datetime = useful.filter((c) => c.kind === 'datetime');
+  const textCols = useful.filter((c) => c.kind === 'text' || c.kind === 'categorical');
 
   // Dimension assignment: prefer time on X, primary numeric on Y,
   // secondary numeric on size, category (or tertiary numeric) on colour.
@@ -176,7 +199,21 @@ export function generateMapping(opts: {
   const colStats = (name: string | null) => columns.find((c) => c.name === name);
   const categories = colorCol ? colStats(colorCol)?.categories ?? null : null;
 
-  const sampled = sampleEvenly(rows, maxPoints);
+  // Time runs left to right and the data plays in time order, however the file was sorted.
+  const readTime = datetime[0]
+    ? dateReader(rows.map((r) => r[datetime[0].name]).filter((v): v is string => typeof v === 'string'))
+    : null;
+  const timeOf = (row: Row): number | null => {
+    const v = readTime ? row[datetime[0].name] : null;
+    return typeof v === 'string' ? readTime!(v) : null;
+  };
+  const ordered = readTime ? sortByTime(rows, timeOf) : rows;
+  const sampled = sampleEvenly(ordered, maxPoints);
+  const times = sampled.map(timeOf);
+  const known = times.filter((v): v is number => v !== null);
+  // At most maxPoints values, so spreading them is safe.
+  const firstTime = Math.min(...known);
+  const lastTime = Math.max(...known);
 
   const points: SensoryPoint[] = sampled.map((row, i) => {
     const t = sampled.length > 1 ? i / (sampled.length - 1) : 0.5;
@@ -194,7 +231,9 @@ export function generateMapping(opts: {
     if (typeof xRaw === 'number' && xStats?.min !== undefined && xStats?.max !== undefined) {
       xNorm = normalize(xRaw, xStats.min, xStats.max);
     } else if (xStats?.kind === 'datetime' && typeof xRaw === 'string') {
-      xNorm = t; // datetime already row-ordered in most exports
+      // A date that cannot be read keeps its place in the order.
+      const at = times[i];
+      xNorm = at === null ? t : normalize(at, firstTime, lastTime);
     } else if (xStats?.kind === 'categorical' && xStats.categories && typeof xRaw === 'string') {
       const idx = xStats.categories.indexOf(xRaw);
       xNorm = idx >= 0 ? idx / Math.max(1, xStats.categories.length - 1) : rand();
@@ -271,11 +310,11 @@ export function generateMapping(opts: {
       baseOctave,
     },
     points,
-    narrative: buildNarrative(environment, columns, points.length, { x: xCol, y: yCol, color: colorCol }),
+    narrative: buildNarrative(environment, numeric, points.length, { x: xCol, y: yCol, color: colorCol }),
     stats: {
       rowCount: rows.length,
-      numericColumns: numeric.length,
-      categoricalColumns: categorical.length,
+      numericColumns: columns.filter((c) => c.kind === 'numeric').length,
+      categoricalColumns: columns.filter((c) => c.kind === 'categorical').length,
     },
   };
   return mapping;
@@ -283,7 +322,7 @@ export function generateMapping(opts: {
 
 function buildNarrative(
   env: Environment,
-  columns: ColumnStats[],
+  numeric: ColumnStats[],
   pointCount: number,
   dims: { x: string | null; y: string | null; color: string | null },
 ): string {
@@ -292,7 +331,6 @@ function buildNarrative(
   if (dims.y) parts.push(`Height and pitch follow "${dims.y}".`);
   if (dims.x) parts.push(`Position along the horizon follows "${dims.x}".`);
   if (dims.color) parts.push(`Color is keyed to "${dims.color}".`);
-  const numeric = columns.filter((c) => c.kind === 'numeric');
   if (numeric[0]?.mean !== undefined) {
     parts.push(
       `"${numeric[0].name}" ranges from ${round(numeric[0].min!)} to ${round(numeric[0].max!)} (mean ${round(numeric[0].mean)}).`,

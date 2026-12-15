@@ -102,7 +102,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       workbook = { ...analyze(read.records), truncated: read.truncated };
       sheets = { read: read.sheetName, count: read.visibleSheetCount };
     } catch (err) {
-      const message = err instanceof XlsxError ? err.message : 'That workbook could not be read. Export the sheet as CSV and upload that.';
+      const message = err instanceof XlsxError || err instanceof ParseError ? err.message : 'That workbook could not be read. Export the sheet as CSV and upload that.';
       return res.status(422).json({ error: message, code: 'WORKBOOK' });
     }
     sourceType = 'xlsx';
@@ -197,6 +197,8 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       truncated: parsed.truncated === true,
       // Workbooks only: which sheet was read and how many a person can see, so the app can say the others were skipped.
       ...(sheets ? { sheets } : {}),
+      // Plain text only: the most used words are kept, so the app can say when others were left out.
+      ...(parsed.words ? { words: parsed.words } : {}),
     });
   } catch (err) {
     // A storage failure is not a problem with the person's data, and its text is not for customers.

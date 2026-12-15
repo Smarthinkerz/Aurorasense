@@ -1,5 +1,8 @@
 import { parse } from 'csv-parse/sync';
+import { COLUMN_NAMES_TOO_LONG, MAX_COLUMNS, MAX_NAME_OVERHEAD, TOO_MANY_COLUMNS, uniqueHeaders } from './columns.js';
+import { dateReader } from './dates.js';
 import { detectDelimiter, stripSepHint } from './delimiter.js';
+import { isMissingMark, unitReader } from './numbers.js';
 
 export type Row = Record<string, string | number | null>;
 
@@ -21,9 +24,13 @@ export interface ParsedDataset {
   rowCount: number;
   /** True when the source had more rows than were stored. */
   truncated?: boolean;
+  /** Plain text only: how many different words were kept and how many the text had. */
+  words?: { kept: number; found: number };
 }
 
 const MAX_CATEGORIES = 24;
+/** Most words kept from plain text, most used first. */
+export const MAX_WORDS = 200;
 
 /**
  * Decides whether a column writes decimals with a comma ("1,5" or "1.234,5"), as
@@ -42,12 +49,6 @@ export function usesDecimalComma(values: string[]): boolean {
 
 function toNumber(v: string, decimalComma: boolean): number {
   return decimalComma ? Number(v.replace(/\./g, '').replace(',', '.')) : Number(v.replace(/,/g, ''));
-}
-
-function isDateLike(v: string): boolean {
-  if (!/[-/:]/.test(v)) return false;
-  const t = Date.parse(v);
-  return !Number.isNaN(t);
 }
 
 /** A problem with the data itself. Its message is written for the person who uploaded it. */
@@ -78,9 +79,16 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
   // An Excel style `sep=;` first line names the delimiter; it is not the header.
   const { text, delimiter: hinted } = stripSepHint(input);
   let records: Record<string, string>[];
+  let names: string[] = [];
+  let unnamed = new Set<number>();
   try {
     records = parse(text, {
-    columns: true,
+    columns: (header: string[]) => {
+      if (header.length > MAX_COLUMNS) throw new ParseError(TOO_MANY_COLUMNS);
+      unnamed = new Set(header.flatMap((cell, i) => (cell.trim() === '' ? [i] : [])));
+      names = uniqueHeaders(header);
+      return names;
+    },
     // Comma, tab (pasted from a spreadsheet), semicolon or pipe.
     delimiter: hinted ?? detectDelimiter(text.slice(0, 64 * 1024)),
     skip_empty_lines: true,
@@ -92,10 +100,14 @@ export function parseCsv(input: string, maxRows: number): ParsedDataset {
     to: maxRows + 1,
     });
   } catch (err) {
+    if (err instanceof ParseError) throw err;
     throw new ParseError(csvErrorMessage(err));
   }
   const truncated = records.length > maxRows;
-  return { ...analyze(records.slice(0, maxRows)), truncated };
+  const kept = records.slice(0, maxRows);
+  // Lines that end in a separator make a column with no name and no values. It is not data.
+  const columns = names.filter((name, i) => !unnamed.has(i) || kept.some((r) => (r[name] ?? '').trim() !== ''));
+  return { ...analyze(kept, columns), truncated };
 }
 
 export function parseJson(text: string, maxRows: number): ParsedDataset {
@@ -138,26 +150,51 @@ export function parseText(text: string, maxRows: number): ParsedDataset {
   for (const w of words) freq.set(w, (freq.get(w) || 0) + 1);
   const records = [...freq.entries()]
     .sort((a, b) => b[1] - a[1])
-    .slice(0, Math.min(maxRows, 200))
+    .slice(0, Math.min(maxRows, MAX_WORDS))
     .map(([word, count]) => ({ word, count: String(count) }));
   if (!records.length) throw new ParseError('No words found in the text.');
-  return analyze(records);
+  return { ...analyze(records), words: { kept: records.length, found: freq.size } };
 }
 
-export function analyze(records: Record<string, string>[]): ParsedDataset {
+/** Every column found in any record, in the order first seen. The first record may lack some. */
+function columnNames(records: Record<string, string>[]): string[] {
+  const names = new Set<string>();
+  for (const record of records) {
+    for (const name of Object.keys(record)) {
+      names.add(name);
+      if (names.size > MAX_COLUMNS) throw new ParseError(TOO_MANY_COLUMNS);
+    }
+  }
+  return [...names];
+}
+
+/** Reads a cell. A short record must not fall through to Object.prototype ("constructor"). */
+function cell(record: Record<string, string>, name: string): string {
+  return Object.hasOwn(record, name) ? (record[name] ?? '').toString().trim() : '';
+}
+
+/** Pass `header` when the source declares its columns, so a declared column is kept as is. */
+export function analyze(records: Record<string, string>[], header?: string[]): ParsedDataset {
   if (!records.length) throw new ParseError('The file contains no data rows.');
-  const names = Object.keys(records[0]);
-  const decimalCommaColumns = new Set<string>();
+  const names = header ?? columnNames(records);
+  if (!names.length) throw new ParseError('The file contains no data rows.');
+  const nameLength = names.reduce((total, name) => total + name.length, 0);
+  if (nameLength * records.length > MAX_NAME_OVERHEAD) throw new ParseError(COLUMN_NAMES_TOO_LONG);
+  /** How to read a cell of each number column. */
+  const readers = new Map<string, (v: string) => number>();
   const columns: ColumnStats[] = names.map((name) => {
-    const raw = records.map((r) => (r[name] ?? '').toString().trim());
+    const raw = records.map((r) => cell(r, name));
     const nonEmpty = raw.filter((v) => v !== '');
     const nullCount = raw.length - nonEmpty.length;
-    const decimalComma = usesDecimalComma(nonEmpty);
-    if (decimalComma) decimalCommaColumns.add(name);
-    const nums = nonEmpty.map((v) => toNumber(v, decimalComma)).filter((n) => Number.isFinite(n));
-    const numericRatio = nonEmpty.length ? nums.length / nonEmpty.length : 0;
+    const present = nonEmpty.filter((v) => !isMissingMark(v));
+    const plain = unitReader(present);
+    const texts = plain ? present.map(plain) : present;
+    const decimalComma = usesDecimalComma(texts);
+    const nums = texts.map((v) => toNumber(v, decimalComma)).filter((n) => Number.isFinite(n));
+    const numericRatio = present.length ? nums.length / present.length : 0;
 
-    if (nonEmpty.length && numericRatio > 0.85) {
+    if (numericRatio > 0.85) {
+      readers.set(name, (v) => (isMissingMark(v) ? NaN : toNumber(plain ? plain(v) : v, decimalComma)));
       // A loop, not Math.min(...nums): spreading a large column overflows the call stack.
       let min = Infinity;
       let max = -Infinity;
@@ -174,13 +211,13 @@ export function analyze(records: Record<string, string>[]): ParsedDataset {
         max,
         mean,
         stddev: Math.sqrt(variance),
-        nullCount,
+        nullCount: raw.length - present.length,
       };
     }
-    const dateRatio = nonEmpty.length
-      ? nonEmpty.filter(isDateLike).length / nonEmpty.length
-      : 0;
-    if (dateRatio > 0.85) return { name, kind: 'datetime', nullCount, distinct: new Set(nonEmpty).size };
+    // "N/A" in a date column is a missing date, just as it is in a number column.
+    if (dateReader(present)) {
+      return { name, kind: 'datetime', nullCount: raw.length - present.length, distinct: new Set(present).size };
+    }
 
     const distinctVals = new Set(nonEmpty);
     if (distinctVals.size <= Math.max(30, records.length * 0.5)) {
@@ -198,12 +235,13 @@ export function analyze(records: Record<string, string>[]): ParsedDataset {
   const rows: Row[] = records.map((r) => {
     const out: Row = {};
     for (const col of columns) {
-      const v = (r[col.name] ?? '').toString().trim();
+      const v = cell(r, col.name);
       if (v === '') out[col.name] = null;
       else if (col.kind === 'numeric') {
-        const n = toNumber(v, decimalCommaColumns.has(col.name));
+        const n = readers.get(col.name)!(v);
         out[col.name] = Number.isFinite(n) ? n : null;
-      } else out[col.name] = v;
+      } else if (col.kind === 'datetime' && isMissingMark(v)) out[col.name] = null;
+      else out[col.name] = v;
     }
     return out;
   });

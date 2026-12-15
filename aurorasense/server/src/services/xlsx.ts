@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate';
+import { MAX_COLUMNS, TOO_MANY_COLUMNS, uniqueHeaders } from './columns.js';
 
 /**
  * Minimal reader for Excel workbooks (.xlsx, Office Open XML).
@@ -16,8 +17,6 @@ export const MAX_PART_BYTES = 50 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 /** Most entries we will look at in the archive directory. */
 export const MAX_ENTRIES = 5000;
-/** Widest sheet we will read (Excel's own limit is 16,384). */
-const MAX_COLUMNS = 1000;
 
 export class XlsxError extends Error {}
 
@@ -219,7 +218,6 @@ export function readXlsx(buffer: Uint8Array, maxRows: number): XlsxRead {
       const open = ` ${c[1]}`;
       const col = columnIndex(attr(open, 'r'), next);
       next = col + 1;
-      if (col >= MAX_COLUMNS) continue;
       const body = c[2] ?? '';
       const type = attr(open, 't') ?? 'n';
       const raw = body.match(/<(?:\w+:)?v\b[^>]*>([\s\S]*?)<\/(?:\w+:)?v>/)?.[1];
@@ -235,6 +233,11 @@ export function readXlsx(buffer: Uint8Array, maxRows: number): XlsxRead {
         const style = Number(attr(open, 's') ?? 0);
         value = Number.isFinite(n) && dates[style] && n >= 0 ? serialToIso(n, date1904) : decodeXml(raw).trim();
       }
+      if (col >= MAX_COLUMNS) {
+        // Formatting often runs past the data; only a real value out there is a column we would lose.
+        if (value.trim() !== '') throw new XlsxError(TOO_MANY_COLUMNS);
+        continue;
+      }
       cells[col] = value;
     }
 
@@ -242,13 +245,7 @@ export function readXlsx(buffer: Uint8Array, maxRows: number): XlsxRead {
     if (!filled) continue;
 
     if (!header) {
-      const seen = new Map<string, number>();
-      header = Array.from({ length: cells.length }, (_, i) => {
-        const base = (cells[i] ?? '').trim() || `Column ${i + 1}`;
-        const count = (seen.get(base) ?? 0) + 1;
-        seen.set(base, count);
-        return count === 1 ? base : `${base} ${count}`;
-      });
+      header = uniqueHeaders(Array.from({ length: cells.length }, (_, i) => cells[i]));
       continue;
     }
 
