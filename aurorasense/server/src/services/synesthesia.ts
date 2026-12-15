@@ -133,6 +133,16 @@ export function sampleEvenly<T>(rows: T[], max: number): T[] {
   return Array.from({ length: limit }, (_, i) => rows[Math.round((i * (rows.length - 1)) / (limit - 1))]);
 }
 
+/** "id", "Order ID", "customer_id", "userId", "#", "S/N", "Row No.", "index" and the like. */
+const RECORD_NUMBER_NAME = /^(#|s\/?n|idx|index|serial|row)$|(^|[\s_.-])(id|no\.?|nr\.?|number|index)$|[a-z]I[dD]$/;
+
+/** True for a column that numbers the records: named like one, and a different whole number in every row. */
+function isRecordNumber(name: string, rows: Row[]): boolean {
+  if (!RECORD_NUMBER_NAME.test(name) && !RECORD_NUMBER_NAME.test(name.toLowerCase())) return false;
+  const values = rows.map((r) => r[name]).filter((v) => v !== null && v !== undefined);
+  return values.every((v) => Number.isInteger(v)) && new Set(values).size === values.length;
+}
+
 /** Oldest first. Rows with no readable date go last; equal dates keep the order of the file. */
 function sortByTime(rows: Row[], timeOf: (row: Row) => number | null): Row[] {
   return rows
@@ -158,10 +168,14 @@ export function generateMapping(opts: {
   const seed = seedFrom(datasetId, userId, environment);
   const rand = mulberry32(seed);
 
-  const numeric = columns.filter((c) => c.kind === 'numeric');
-  const categorical = columns.filter((c) => c.kind === 'categorical');
-  const datetime = columns.filter((c) => c.kind === 'datetime');
-  const textCols = columns.filter((c) => c.kind === 'text' || c.kind === 'categorical');
+  // Blank columns say nothing, and record numbers only count rows: neither should shape the world.
+  const useful = columns.filter((c) => c.nullCount < rows.length);
+  const measures = useful.filter((c) => c.kind === 'numeric' && !isRecordNumber(c.name, rows));
+  // When a record number is the only number there is, it is better than none.
+  const numeric = measures.length ? measures : useful.filter((c) => c.kind === 'numeric');
+  const categorical = useful.filter((c) => c.kind === 'categorical');
+  const datetime = useful.filter((c) => c.kind === 'datetime');
+  const textCols = useful.filter((c) => c.kind === 'text' || c.kind === 'categorical');
 
   // Dimension assignment: prefer time on X, primary numeric on Y,
   // secondary numeric on size, category (or tertiary numeric) on colour.
@@ -296,11 +310,11 @@ export function generateMapping(opts: {
       baseOctave,
     },
     points,
-    narrative: buildNarrative(environment, columns, points.length, { x: xCol, y: yCol, color: colorCol }),
+    narrative: buildNarrative(environment, numeric, points.length, { x: xCol, y: yCol, color: colorCol }),
     stats: {
       rowCount: rows.length,
-      numericColumns: numeric.length,
-      categoricalColumns: categorical.length,
+      numericColumns: columns.filter((c) => c.kind === 'numeric').length,
+      categoricalColumns: columns.filter((c) => c.kind === 'categorical').length,
     },
   };
   return mapping;
@@ -308,7 +322,7 @@ export function generateMapping(opts: {
 
 function buildNarrative(
   env: Environment,
-  columns: ColumnStats[],
+  numeric: ColumnStats[],
   pointCount: number,
   dims: { x: string | null; y: string | null; color: string | null },
 ): string {
@@ -317,7 +331,6 @@ function buildNarrative(
   if (dims.y) parts.push(`Height and pitch follow "${dims.y}".`);
   if (dims.x) parts.push(`Position along the horizon follows "${dims.x}".`);
   if (dims.color) parts.push(`Color is keyed to "${dims.color}".`);
-  const numeric = columns.filter((c) => c.kind === 'numeric');
   if (numeric[0]?.mean !== undefined) {
     parts.push(
       `"${numeric[0].name}" ranges from ${round(numeric[0].min!)} to ${round(numeric[0].max!)} (mean ${round(numeric[0].mean)}).`,
