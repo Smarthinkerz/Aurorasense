@@ -102,7 +102,7 @@ datasetsRouter.post('/', upload.single('file'), (req, res) => {
       workbook = { ...analyze(read.records), truncated: read.truncated };
       sheets = { read: read.sheetName, count: read.visibleSheetCount };
     } catch (err) {
-      const message = err instanceof XlsxError ? err.message : 'That workbook could not be read. Export the sheet as CSV and upload that.';
+      const message = err instanceof XlsxError || err instanceof ParseError ? err.message : 'That workbook could not be read. Export the sheet as CSV and upload that.';
       return res.status(422).json({ error: message, code: 'WORKBOOK' });
     }
     sourceType = 'xlsx';
