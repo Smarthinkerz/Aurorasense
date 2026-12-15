@@ -82,7 +82,8 @@ authRouter.post('/password', requireAuth, handleAsync(async (req, res) => {
     return res.status(400).json({ error: 'Choose a new password that differs from the current one.' });
   }
   users.setPassword(user.id, await bcrypt.hash(newPassword, 12));
-  res.json({ ok: true, token: signToken(user) });
+  // Older tokens stop working now; this session continues with a fresh one.
+  res.json({ ok: true, token: signToken(users.findById(user.id)!) });
 }));
 
 // Lets a signed in user download a copy of everything stored about them.

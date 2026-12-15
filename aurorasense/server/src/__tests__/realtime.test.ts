@@ -52,6 +52,21 @@ function nextEvent(s: Socket, names: string[]): Promise<{ name: string; data: un
 }
 
 describe('realtime socket auth', () => {
+  it('rejects a token issued before the password was changed', async () => {
+    const reg = await request(app).post('/api/auth/register').send({ email: 'rt-pw@test.io', password: 'password123' });
+    const oldToken = reg.body.token as string;
+    const change = await request(app)
+      .post('/api/auth/password')
+      .set('Authorization', `Bearer ${oldToken}`)
+      .send({ currentPassword: 'password123', newPassword: 'newpassword1' });
+    expect(change.status).toBe(200);
+
+    const stale = open(oldToken);
+    expect((await nextEvent(stale, ['connect', 'connect_error'])).name).toBe('connect_error');
+    const fresh = open(change.body.token);
+    expect((await nextEvent(fresh, ['connect', 'connect_error'])).name).toBe('connect');
+  });
+
   it('rejects connections without a token', async () => {
     const s = open();
     const evt = await nextEvent(s, ['connect', 'connect_error']);
@@ -59,7 +74,7 @@ describe('realtime socket auth', () => {
   });
 
   it('rejects a validly signed token for an account that no longer exists', async () => {
-    const s = open(signToken({ id: 'c-does-not-exist', email: 'ghost@test.io', tier: 'enterprise' }));
+    const s = open(signToken({ id: 'c-does-not-exist', email: 'ghost@test.io', tier: 'enterprise', tokenVersion: 0 }));
     const evt = await nextEvent(s, ['connect', 'connect_error']);
     expect(evt.name).toBe('connect_error');
   });
@@ -67,7 +82,7 @@ describe('realtime socket auth', () => {
   it('uses the current database tier, not the tier baked into the token', async () => {
     const { userId, datasetId } = await makeUserWithDataset('rt-downgraded@test.io');
     // Token claims Pro, but the account in the database is on Free.
-    const s = open(signToken({ id: userId, email: 'rt-downgraded@test.io', tier: 'pro' }));
+    const s = open(signToken({ id: userId, email: 'rt-downgraded@test.io', tier: 'pro', tokenVersion: 0 }));
     await nextEvent(s, ['connect']);
     s.emit('stream:join', { datasetId });
     const evt = await nextEvent(s, ['stream:error', 'stream:tick']);

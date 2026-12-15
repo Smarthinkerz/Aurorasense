@@ -293,7 +293,7 @@ export default function Account() {
             )}
             {/* Always rendered so screen readers announce the text when it appears. */}
             <p className={saved ? 'text-sm text-aurora' : 'sr-only'} role="status">
-              {saved ? 'Your password was changed. Use the new one next time you sign in.' : ''}
+              {saved ? 'Your password was changed and your other devices were signed out.' : ''}
             </p>
             <button ref={submitRef} type="submit" className="btn-primary w-full" disabled={busy}>
               {busy ? 'One moment…' : 'Change password'}

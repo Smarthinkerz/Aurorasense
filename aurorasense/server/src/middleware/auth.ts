@@ -18,14 +18,32 @@ declare global {
   }
 }
 
-export function signToken(user: { id: string; email: string; tier: string }) {
-  return jwt.sign({ sub: user.id, email: user.email, tier: user.tier }, config.jwtSecret, {
+interface TokenPayload {
+  sub: string;
+  email: string;
+  tier: string;
+  /** Token version; absent on tokens issued before versions existed. */
+  ver?: number;
+}
+
+export function signToken(user: { id: string; email: string; tier: string; tokenVersion: number }) {
+  return jwt.sign({ sub: user.id, email: user.email, tier: user.tier, ver: user.tokenVersion }, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn,
   } as jwt.SignOptions);
 }
 
-export function verifyToken(token: string): { sub: string; email: string; tier: string } {
-  return jwt.verify(token, config.jwtSecret) as { sub: string; email: string; tier: string };
+export function verifyToken(token: string): TokenPayload {
+  return jwt.verify(token, config.jwtSecret) as TokenPayload;
+}
+
+/**
+ * Resolves a verified token to its account. Returns undefined when the account
+ * is gone or the password changed after the token was issued.
+ */
+export function sessionUser(payload: TokenPayload) {
+  const user = users.findById(payload.sub);
+  if (!user || (payload.ver ?? 0) !== user.tokenVersion) return undefined;
+  return user;
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -34,8 +52,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!token) return res.status(401).json({ error: 'Sign in to continue.' });
   try {
     const payload = verifyToken(token);
-    const user = users.findById(payload.sub);
-    if (!user) return res.status(401).json({ error: 'Account not found.' });
+    const user = sessionUser(payload);
+    if (!user) return res.status(401).json({ error: 'Session expired. Sign in again.' });
     req.user = { id: user.id, email: user.email, tier: user.tier };
     next();
   } catch {

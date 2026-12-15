@@ -2,7 +2,7 @@ import type http from 'node:http';
 import { Server } from 'socket.io';
 import { config } from './config.js';
 import { datasets, users } from './db.js';
-import { verifyToken } from './middleware/auth.js';
+import { sessionUser, verifyToken } from './middleware/auth.js';
 import { tierSpec } from './services/tiers.js';
 
 /* ----------------------- Real-time data streaming ---------------------- */
@@ -19,9 +19,10 @@ export function attachRealtime(server: http.Server) {
       const token = socket.handshake.auth?.token as string | undefined;
       if (!token) return next(new Error('unauthorized'));
       const payload = verifyToken(token);
-      // The token only proves identity. The account must still exist, and the
+      // The token only proves identity. The account must still exist with an
+      // unchanged password (token version), and the
       // tier is read from the database so a downgrade takes effect immediately.
-      const user = users.findById(payload.sub);
+      const user = sessionUser(payload);
       if (!user) return next(new Error('unauthorized'));
       socket.data.userId = user.id;
       next();
