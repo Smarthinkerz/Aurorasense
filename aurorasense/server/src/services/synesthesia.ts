@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 import type { ColumnStats, Row } from './parser.js';
 import { config } from '../config.js';
+import { dateReader } from './dates.js';
 
 export type Environment = 'datascape' | 'neuralweb' | 'ocean' | 'cosmic' | 'geometric';
 
@@ -132,6 +133,14 @@ export function sampleEvenly<T>(rows: T[], max: number): T[] {
   return Array.from({ length: limit }, (_, i) => rows[Math.round((i * (rows.length - 1)) / (limit - 1))]);
 }
 
+/** Oldest first. Rows with no readable date go last; equal dates keep the order of the file. */
+function sortByTime(rows: Row[], timeOf: (row: Row) => number | null): Row[] {
+  return rows
+    .map((row) => ({ row, at: timeOf(row) ?? Infinity }))
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
+    .map((r) => r.row);
+}
+
 /** Most points one generated world draws; larger datasets are sampled evenly down to this. */
 export const MAX_POINTS = 500;
 
@@ -176,7 +185,21 @@ export function generateMapping(opts: {
   const colStats = (name: string | null) => columns.find((c) => c.name === name);
   const categories = colorCol ? colStats(colorCol)?.categories ?? null : null;
 
-  const sampled = sampleEvenly(rows, maxPoints);
+  // Time runs left to right and the data plays in time order, however the file was sorted.
+  const readTime = datetime[0]
+    ? dateReader(rows.map((r) => r[datetime[0].name]).filter((v): v is string => typeof v === 'string'))
+    : null;
+  const timeOf = (row: Row): number | null => {
+    const v = readTime ? row[datetime[0].name] : null;
+    return typeof v === 'string' ? readTime!(v) : null;
+  };
+  const ordered = readTime ? sortByTime(rows, timeOf) : rows;
+  const sampled = sampleEvenly(ordered, maxPoints);
+  const times = sampled.map(timeOf);
+  const known = times.filter((v): v is number => v !== null);
+  // At most maxPoints values, so spreading them is safe.
+  const firstTime = Math.min(...known);
+  const lastTime = Math.max(...known);
 
   const points: SensoryPoint[] = sampled.map((row, i) => {
     const t = sampled.length > 1 ? i / (sampled.length - 1) : 0.5;
@@ -194,7 +217,9 @@ export function generateMapping(opts: {
     if (typeof xRaw === 'number' && xStats?.min !== undefined && xStats?.max !== undefined) {
       xNorm = normalize(xRaw, xStats.min, xStats.max);
     } else if (xStats?.kind === 'datetime' && typeof xRaw === 'string') {
-      xNorm = t; // datetime already row-ordered in most exports
+      // A date that cannot be read keeps its place in the order.
+      const at = times[i];
+      xNorm = at === null ? t : normalize(at, firstTime, lastTime);
     } else if (xStats?.kind === 'categorical' && xStats.categories && typeof xRaw === 'string') {
       const idx = xStats.categories.indexOf(xRaw);
       xNorm = idx >= 0 ? idx / Math.max(1, xStats.categories.length - 1) : rand();

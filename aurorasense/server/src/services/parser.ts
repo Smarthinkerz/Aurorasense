@@ -1,5 +1,6 @@
 import { parse } from 'csv-parse/sync';
 import { COLUMN_NAMES_TOO_LONG, MAX_COLUMNS, MAX_NAME_OVERHEAD, TOO_MANY_COLUMNS, uniqueHeaders } from './columns.js';
+import { dateReader } from './dates.js';
 import { detectDelimiter, stripSepHint } from './delimiter.js';
 import { isMissingMark, unitReader } from './numbers.js';
 
@@ -48,12 +49,6 @@ export function usesDecimalComma(values: string[]): boolean {
 
 function toNumber(v: string, decimalComma: boolean): number {
   return decimalComma ? Number(v.replace(/\./g, '').replace(',', '.')) : Number(v.replace(/,/g, ''));
-}
-
-function isDateLike(v: string): boolean {
-  if (!/[-/:]/.test(v)) return false;
-  const t = Date.parse(v);
-  return !Number.isNaN(t);
 }
 
 /** A problem with the data itself. Its message is written for the person who uploaded it. */
@@ -219,10 +214,10 @@ export function analyze(records: Record<string, string>[], header?: string[]): P
         nullCount: raw.length - present.length,
       };
     }
-    const dateRatio = nonEmpty.length
-      ? nonEmpty.filter(isDateLike).length / nonEmpty.length
-      : 0;
-    if (dateRatio > 0.85) return { name, kind: 'datetime', nullCount, distinct: new Set(nonEmpty).size };
+    // "N/A" in a date column is a missing date, just as it is in a number column.
+    if (dateReader(present)) {
+      return { name, kind: 'datetime', nullCount: raw.length - present.length, distinct: new Set(present).size };
+    }
 
     const distinctVals = new Set(nonEmpty);
     if (distinctVals.size <= Math.max(30, records.length * 0.5)) {
@@ -245,7 +240,8 @@ export function analyze(records: Record<string, string>[], header?: string[]): P
       else if (col.kind === 'numeric') {
         const n = readers.get(col.name)!(v);
         out[col.name] = Number.isFinite(n) ? n : null;
-      } else out[col.name] = v;
+      } else if (col.kind === 'datetime' && isMissingMark(v)) out[col.name] = null;
+      else out[col.name] = v;
     }
     return out;
   });
